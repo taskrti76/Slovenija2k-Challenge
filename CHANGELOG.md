@@ -2,6 +2,22 @@
 
 Tags: `web-vX.Y` = GitHub Pages site. Future app builds get `app-vX.Y` (see docs/PLATFORMS.md).
 
+## web-v1.05 — 2026-11-29
+- Markacija on the computer (same layout): the blaze as the rail logo with the count under it, peak list ticks drawn as blazes
+  (grey ring = not yet, red with a white middle = climbed), mountain ranges as black bands, the progress bar as one dot per peak,
+  condensed numbers.
+- Snow map in the valleys: the snowpack model now starts at 250 m (was 750 m - everything below ~500 m was 0, e.g. Ravne had 0–1 cm
+  next to Mežica's measured 6 cm) and has a cell at every ARSO snow station more than 8 km from the peak cells (Ljubljana, Kranj,
+  Maribor …), corrected by that station daily. Existing points keep the season; the ~390 new ones are run through the season once
+  (Open-Meteo, paced). Station corrections on the map reach 25 km (was 12 km, faded to ~7 % at 8 km).
+- Android app (new APK, built by the Action from app/): widget checks the location switch, tells "approximate only" apart from
+  "refused" and opens the right settings page; the page asks the GPS permission before starting the watcher (the plugin started
+  its foreground service before the answer, so tracking died with the screen off) and retries / reports every GPS error
+  (a silent "Service not running." left a dead GPS on). SummitWidget.info / openSettings for exact diagnostics.
+  Older apps get a required-update bar (no ×) as soon as the new APK release exists.
+- Updates: the page knows its own version; after a new version it no longer reloads a few seconds later when it is already new
+  (the page itself is always loaded fresh). Update check every 5 min and when the app comes back / goes online.
+
 ## web-v1.04 — 2026-11-20
 - Satellite online = Esri World Imagery with our ArcGIS Location Platform key (data/tiles.json "esri_key", referrer-locked,
   2 M free tiles / month, pay-as-you-go off; **key created 2026-11-20, renew within a year**). Key fails (quota / expired) -> Esri

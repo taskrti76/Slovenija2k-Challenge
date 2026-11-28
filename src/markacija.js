@@ -87,6 +87,25 @@ html.mk #v2rail .logo{background:${RED}!important;color:#fff!important}
 html.mk #v360 .vb{border:2px solid ${INK}}html.mk #v360 .vb .seg button.on,html.mk #v360 .vb button.on{background:${RED}!important;color:#fff!important}
 html.mk #v360 .v2x{border:2px solid ${INK}}
 html.mk #mkdock{display:none}
+/* v1.05 Markacija on the computer (design board "PC A"): same layout, the blaze as the theme - rail logo + count, peak list rows
+   with blaze ticks (ring = not yet, red with a white middle = climbed), the range as a black band, the progress as one dot per peak */
+html.mk #v2rail .logo{background:none!important;width:44px;height:44px;padding:0}html.mk #v2rail .logo svg{width:44px!important;height:44px!important;stroke:none!important}
+html.mk #mkrc{display:block;font:700 15px ${CD};color:${RED};text-align:center;margin:-2px 0 6px;letter-spacing:.02em}
+html.mk #v2rail .rl span{font-weight:600}
+html.mk #drawer{border-right:2px solid ${INK}!important;box-shadow:none!important}
+html.mk #dlist .it input[type=checkbox],html.mk .maplibregl-popup-content .v2p input[type=checkbox]{-webkit-appearance:none;appearance:none;width:20px!important;height:20px!important;margin:0 2px 0 0;border-radius:50%;
+  border:2.5px solid #B9B4AA;background:var(--solid,#fff);cursor:pointer;flex:none;box-sizing:border-box;transition:background .15s,border-color .15s}
+html.mk #dlist .it input[type=checkbox]:hover{border-color:${RED}}
+html.mk #dlist .it input[type=checkbox]:checked,html.mk .maplibregl-popup-content .v2p input[type=checkbox]:checked{border:0;background:radial-gradient(circle,#fff 0 3.6px,${RED} 4.2px)}
+html.mk #dlist .it .rk{font:700 13px ${CD}!important;letter-spacing:.02em;background:none!important;border:1.5px solid var(--line,#DAD6CE);border-radius:8px;padding:0 5px}
+html.mk #dlist .it .el{font-family:${CD};font-size:1.08em;font-weight:700}
+${PC}{
+  html.mk #dlist .rg{background:var(--mkbtn)!important;color:#fff!important;font:700 15px ${CD}!important;text-transform:uppercase;letter-spacing:.05em;padding:7px 16px!important;border:0!important;margin:0}
+  html.mk #dlist .rg .cnt,html.mk #dlist .rg .chev{color:#fff!important;opacity:.85;font-family:Inter,system-ui,sans-serif;font-size:12.5px;font-weight:600;text-transform:none}
+  html.mk .pmain .bar{display:none}
+  html.mk #mkdots83{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0 2px}html.mk #mkdots83 i{width:9px;height:9px;border-radius:50%;background:#E2DED6}
+  html.mk #mkdots83 i.on{background:radial-gradient(circle,#fff 0 1.6px,${RED} 2px)}html.mk.dk #mkdots83 i{background:#3A3F3D}
+}
 ${PH}{
   html.mk #fabTab{display:none!important}
   html.mk #mkdock{display:block;position:absolute;z-index:8;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));height:64px;background:var(--solid);border:2px solid ${INK};border-radius:32px;box-sizing:border-box;overflow:hidden;touch-action:pan-y}
@@ -200,7 +219,15 @@ if (fb){
     fab.style.setProperty('left', (x - w / 2).toFixed(1) + 'px', 'important'); fab.style.setProperty('top', (y - h / 2).toFixed(1) + 'px', 'important');
     fab.style.setProperty('bottom', 'auto', 'important'); fab.style.setProperty('right', 'auto', 'important'); fab.style.setProperty('margin', '0', 'important'); };
   window.mkCentre = centre; addEventListener('resize', () => setTimeout(centre, 80)); new ResizeObserver(() => centre()).observe(dock); setTimeout(centre, 300); setInterval(centre, 2000); }
-const vc = $('vcount3'), up = () => { const m = (vc && vc.textContent || '').match(/(\d+)\s*\/\s*(\d+)/), c = $('mkcnt'); if (m && c) c.textContent = `${m[1]}/${m[2]}`; };
+// rail (computer): the blaze as the logo, the count under it; peak list: one dot per main-list peak, climbed ones red
+const BLAZE = '<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="#C8102E" stroke="#141414" stroke-width="2"/><circle cx="22" cy="22" r="8" fill="#fff"/></svg>';
+const rail = () => { const lg = document.querySelector('#v2rail .logo'); if (!lg || lg.dataset.mk) return; lg.dataset.mk = 1; lg.innerHTML = BLAZE;
+  if (!$('mkrc')){ const c = document.createElement('span'); c.id = 'mkrc'; lg.after(c); } up(); };
+const vc = $('vcount3'), up = () => { const m = (vc && vc.textContent || '').match(/(\d+)\s*\/\s*(\d+)/), c = $('mkcnt'); if (m && c) c.textContent = `${m[1]}/${m[2]}`;
+  const r = $('mkrc'); if (m && r) r.textContent = `${m[1]}/${m[2]}`;
+  const bar = document.querySelector('.pmain .bar'); if (m && bar && +m[2] <= 120){ let d = $('mkdots83'); if (!d){ d = document.createElement('div'); d.id = 'mkdots83'; bar.after(d); }
+    const a = +m[1], b = +m[2]; if (d.childElementCount !== b || d.dataset.a !== String(a)){ d.dataset.a = a; d.innerHTML = Array.from({length: b}, (_, i) => `<i${i < a ? ' class="on"' : ''}></i>`).join(''); d.title = `${a} / ${b}`; } } };
+rail(); setInterval(rail, 2000);
 if (vc) new MutationObserver(up).observe(vc, {childList: true, characterData: true, subtree: true});
 build(); setInterval(build, 3000); setInterval(() => { if (!$('mkdots') && PAGES.length) go(PG, true); }, 1000);   // the menu button's face can be redrawn
 window.mkDockPage = go;   // the guide shows the pages

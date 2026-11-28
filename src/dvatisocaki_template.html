@@ -346,6 +346,7 @@
 #boot.out{opacity:0;pointer-events:none}#boot img{width:min(250px,60vw);height:auto;border-radius:22%;box-shadow:0 8px 30px rgba(0,0,0,.35)}#boot b{letter-spacing:.02em}
 #boot i{width:min(220px,56vw);height:4px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden;position:relative}#boot i::after{content:'';position:absolute;top:0;bottom:0;left:0;width:40%;background:#fff;border-radius:2px;animation:bootbar 1.1s ease-in-out infinite}
 @keyframes bootbar{from{transform:translateX(-100%)}to{transform:translateX(330%)}}</style>
+<script>window.PAGE_VER='__PAGEVER__';</script>
 <script>/* experimental new look: ?v2=1 / ?v2=0 switches it (remembered); html.v2 scopes all of it (design.js) */
 /* looks: 0 = osnovni, 1 = nov videz, mk = markacija (nov videz + markacija skin and bottom bar) */
 try{ var q2=new URLSearchParams(location.search).get('v2'); if(q2!==null) localStorage.setItem('dvat3d_v2',q2==='mk'?'mk':q2==='1'?'1':'0'); var lv=localStorage.getItem('dvat3d_v2'); if(lv===null) lv='mk'; window.V2=lv==='1'||lv==='mk'; window.MK=lv==='mk'; }catch(e){ window.V2=true; window.MK=true; }
@@ -1173,8 +1174,10 @@ map.on('click',e=>{
     for(const o of O){ const od=o.valid.slice(0,10), di=SP.days.indexOf(od), dd=SP.days.indexOf(day); if(di<0||dd<di) continue;
       const m=spRaw(o.lat,o.lon,o.alt,od,0); if(m==null) continue; const r=(o.cm-m)*Math.pow(0.85,dd-di); if(Math.abs(r)>=0.5) S0.push([o.lat,o.lon,o.alt,r]); }
     if(S0.length){ f=(la,lo,h)=>f.at(la,lo)(h);
-      f.at=(la,lo)=>{ const N=[]; for(const [a,b,z,r] of S0){ const dk=Math.hypot((a-la)*111.3,(b-lo)*77); if(dk<=12) N.push([Math.exp(-((dk/5)**2)),z,r]); }   // stations near this point
-        return !N.length?()=>0:h=>{ let sw=0,sr=0; for(const [wh,z,r] of N){ const w=wh*Math.exp(-(((h-z)/250)**2)); sw+=w; sr+=w*r; } return sw>1e-3?sr/sw*Math.min(1,sw):0; }; }; }
+      // stations near this point: within 25 km, weight halves at ~8 km and ~250 m height difference (v1.05: was 12 km / 5 km and a weight
+      // that faded the correction to ~7 % 8 km away - Ravne got 0.4 cm next to Mežica's 6 cm)
+      f.at=(la,lo)=>{ const N=[]; for(const [a,b,z,r] of S0){ const dk=Math.hypot((a-la)*111.3,(b-lo)*77); if(dk<=25) N.push([Math.exp(-((dk/10)**2)),z,r]); }
+        return !N.length?()=>0:h=>{ let sw=0,sr=0; for(const [wh,z,r] of N){ const w=wh*Math.exp(-(((h-z)/300)**2)); sw+=w; sr+=w*r; } return sw>1e-3?sr/sw*Math.min(1,sw*3):0; }; }; }
     SCD.set(day,f); return f; }
   function satOutdated(la,lo,h){ if(!SAT||!SP||!SP.ls) return false; const b=SAT.m.bbox, X=Math.floor((lo-b[0])/(b[2]-b[0])*SAT.W), Y=Math.floor((b[3]-la)/(b[3]-b[1])*SAT.H);
     if(X<0||Y<0||X>=SAT.W||Y>=SAT.H) return false; const a=SAT.AN[Y*SAT.W+X]; return a!==255&&dOrd(SAT.m.date)-a<=lastSnowOrd(la,lo,h); }

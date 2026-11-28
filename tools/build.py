@@ -52,11 +52,12 @@ open(os.path.join(R, 'supabase', '03_peaks.sql'), 'w', encoding='utf8').write(
     'delete from public.peaks where id not in (' + ','.join(_q(p['id']) for p in P_ALL) + ');\n')
 dst = os.path.join(R, 'dist', 'dvatisocaki-single.html') if single else os.path.join(R, 'index.html')
 os.makedirs(os.path.dirname(dst), exist_ok=True)
+import hashlib
+ver = hashlib.sha1(out.encode('utf8') + (open(pk, 'rb').read() if os.path.exists(pk) else b'')).hexdigest()[:10]
+out = out.replace('__PAGEVER__', ver)   # the page knows its own version = the service worker's (no needless reload after an update)
 open(dst, 'w', encoding='utf8').write(out)
 print('built', os.path.relpath(dst, R), len(out) // 1024, 'KB')
 if not single:  # installable app: manifest + service worker (version = hash of the page + data, so phones pick up new builds)
-    import hashlib
-    ver = hashlib.sha1(out.encode('utf8') + (open(pk, 'rb').read() if os.path.exists(pk) else b'')).hexdigest()[:10]
     open(os.path.join(R, 'sw.js'), 'w', encoding='utf8').write(S('sw_template.js').replace('__VER__', ver))
     json.dump({"name": "Slovenski dvatisočaki", "short_name": "Dvatisočaki", "description": "3D karta slovenskih vrhov nad 2000 m - poti, 360° razgled, sneg.",
                "start_url": "./", "scope": "./", "display": "standalone", "orientation": "any", "background_color": "#1b1f1e", "theme_color": "#1f3b57", "lang": "sl",

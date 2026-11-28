@@ -3,7 +3,14 @@ package io.github.taskrti76.dvatisocaki;
 import android.Manifest;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.location.LocationManager;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -31,6 +38,31 @@ public class WidgetBridge extends Plugin {
   }
 
   @PluginMethod public void status(PluginCall call) { call.resolve(state()); }
+
+  /** Native level (the page forces an app update below 2) + exactly what the phone allows: precise / approximate location,
+   *  location switched on, notifications. Samsung often grants only "approximate" - the GPS plugin then refuses. */
+  static final int LEVEL = 2;
+  @PluginMethod public void info(PluginCall call) {
+    Context c = getContext(); JSObject r = new JSObject();
+    r.put("level", LEVEL); r.put("sdk", Build.VERSION.SDK_INT); r.put("maker", Build.MANUFACTURER);
+    r.put("fine", ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED);
+    r.put("coarse", ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED);
+    boolean on = true;
+    try { LocationManager lm = (LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
+      on = Build.VERSION.SDK_INT >= 28 ? lm.isLocationEnabled() : lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+    } catch (Exception ignored) {}
+    r.put("locOn", on);
+    r.put("notifications", Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(c, "android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED);
+    call.resolve(r);
+  }
+
+  /** The app's page in the phone settings (permissions), or the location switch page. */
+  @PluginMethod public void openSettings(PluginCall call) {
+    Context c = getContext(); boolean loc = "location".equals(call.getString("what", "app"));
+    Intent i = loc ? new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS) : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
+    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    try { c.startActivity(i); call.resolve(); } catch (Exception e) { call.reject(e.getMessage()); }
+  }
 
   @PluginMethod public void enable(PluginCall call) {
     String key = call.getString("key"), url = call.getString("url"), api = call.getString("apikey");

@@ -33,7 +33,7 @@ STATE = os.path.join(R, 'data', 'snowpack_state.json'); OUT = os.path.join(R, 's
 API = 'https://api.open-meteo.com/v1/forecast'
 UA = {'User-Agent': 'dvatisocaki-snowpack/2.0 (+https://taskrti76.github.io/Slovenija2k-Challenge/)'}
 FUT = 5                     # forecast days fetched (today + 4) - covers the 4 days of the weather rating
-VER = 3; DLA, DLO = 0.04, 0.055; STEP = 250; LOW = 750; SEASON_START = (10, 1)
+VER = 3; DLA, DLO = 0.04, 0.055; STEP = 250; LOW = 250; SEASON_START = (10, 1)   # LOW 750 -> 250 (web-v1.05): valleys had no snow
 PK = 1.0                    # precipitation (snowfall) multiplier - learned from the ARSO stations day by day (see CAL_*), kept in the state
 CAL_RATE, CAL_MIN, CAL_MAX = 0.15, 0.6, 1.8   # per day: PK *= exp(0.15 × mean log((station+5)/(model+5))) over today's readings with snow
 INNOV = []                  # today's log((station+5)/(model+5)) before each Kalman update
@@ -75,7 +75,50 @@ def points():
         v = C[k]; la = sum(q['lat'] for q in v) / len(v); lo = sum(q['lon'] for q in v) / len(v)
         top = max(max(float(q.get('elev') or 0), float(q.get('dem_h') or 0)) for q in v)
         for e in range(LOW, int(top) + STEP, STEP): pts.append([round(la, 4), round(lo, 4), e])
+    # valleys and towns far from any peak (Ljubljana, Maribor, Kranj …): a cell at every ARSO snow station more than 8 km from the
+    # peak cells (and from each other), up to 250 m above the station - the station's own reading then corrects it every day
+    cells = [(p[0], p[1]) for p in pts]
+    sp = os.path.join(R, 'data', 'snow_stations.json')
+    for q in (json.load(open(sp, encoding='utf8')) if os.path.exists(sp) else []):
+        if any(math.hypot((q['lat'] - a) * 111.3, (q['lon'] - b) * 77) < 8 for a, b in cells): continue
+        cells.append((q['lat'], q['lon']))
+        for e in range(LOW, int(q['alt']) + 2 * STEP, STEP): pts.append([round(q['lat'], 4), round(q['lon'], 4), e])
     return pts
+
+
+def migrate(st, pts, today):
+    """New points (lower bands, station cells) keep the season: old points are copied, new ones are run through the season
+    on their own (one fetch of their weather since the season start) up to the saved day."""
+    global PK; PK = st.get('pk', 1.0)
+    old = {tuple(p): i for i, p in enumerate(st['pts'])}; idx = [old.get(tuple(p)) for p in pts]
+    new = [k for k, i in enumerate(idx) if i is None]; done = datetime.date.fromisoformat(st['done'])
+    print(f'points: {len(st["pts"])} -> {len(pts)}, {len(new)} new - running them through the season')
+    y = done.year if (done.month, done.day) >= SEASON_START else done.year - 1
+    start = max(datetime.date(y, *SEASON_START), today - datetime.timedelta(days=90))
+    NP = [pts[k] for k in new]; S = [[new_state() for _ in VARIANTS] for _ in NP]; H = {}
+    if NP:
+        V = BASE + accepted(NP[0]); D = fetch(NP, min(92, max(1, (today - start).days)), 1, V, pause=25)
+        times = D[0]['hourly']['time']; nan = [None] * len(times)
+        ts = [datetime.datetime.fromisoformat(t).replace(tzinfo=datetime.timezone.utc).timestamp() for t in times]
+        for j, x in enumerate(D):
+            h = x['hourly']; la, lo, e = NP[j]
+            F = (h['temperature_2m'], h.get('relative_humidity_2m') or nan, h['precipitation'], h.get('snowfall_height') or nan,
+                 h.get('direct_radiation') or nan, h.get('diffuse_radiation') or nan, h.get('wind_speed_10m') or nan)
+            for k, t in enumerate(times):
+                d = t[:10]
+                if d < start.isoformat() or d > done.isoformat(): continue
+                cz, az = sun(ts[k] - 1800, la, lo)
+                for vi, asp in enumerate(VARIANTS):
+                    hour(S[j][vi], F[0][k], F[1][k], F[2][k], F[3][k], F[4][k], F[5][k], F[6][k], cz, az, e, asp)
+                if t[11:13] == '23' and d in st.get('hist', {}): H.setdefault(d, {})[j] = [depth_cm(s) for s in S[j]]
+    pos = {k: j for j, k in enumerate(new)}
+    pick = lambda arr, k, dflt: arr[idx[k]] if idx[k] is not None else dflt(k)
+    st['s'] = [pick(st['s'], k, lambda k: [{a: round(v, 3) for a, v in x.items()} for x in S[pos[k]]]) for k in range(len(pts))]
+    st['pv'] = [pick(st.get('pv') or [100.0] * len(idx), k, lambda k: 400.0) for k in range(len(pts))]
+    st['ls'] = [pick(st.get('ls') or [None] * len(idx), k, lambda k: None) for k in range(len(pts))]
+    st['hist'] = {d: [pick(v, k, lambda k: H.get(d, {}).get(pos[k], [0, 0, 0])) for k in range(len(pts))] for d, v in st.get('hist', {}).items()}
+    st.pop('base', None); st['pts'] = pts
+    return st
 
 
 # ---------- physics ----------
@@ -240,7 +283,7 @@ def accepted(probe):
     return ok
 
 
-def fetch(pts, past, fut, V):
+def fetch(pts, past, fut, V, pause=1):
     out = []
     for i in range(0, len(pts), 50):
         part = pts[i:i + 50]
@@ -249,7 +292,7 @@ def fetch(pts, past, fut, V):
              'timezone': 'GMT', 'wind_speed_unit': 'ms', 'models': 'icon_seamless'}
         j = json.loads(get(API + '?' + urllib.parse.urlencode(q, safe=',')))
         out += j if isinstance(j, list) else [j]
-        time.sleep(1)
+        time.sleep(pause)   # a long season fetch weighs ~4 Open-Meteo calls per point: stay under 600 a minute
     return out
 
 
@@ -349,6 +392,7 @@ def main():
     pts = points(); today = datetime.datetime.now(datetime.timezone.utc).date()
     st = json.load(open(STATE)) if os.path.exists(STATE) else None
     pk_keep = st.get('pk') if st else None                                   # the learned snowfall multiplier survives a new model version
+    if st and st.get('ver') == VER and st.get('pts') != pts: st = migrate(st, pts, today)
     if st and (st.get('ver') != VER or st.get('pts') != pts): print('new model version / points -> new season state'); st = None
     if st is None:
         y = today.year if (today.month, today.day) >= SEASON_START else today.year - 1

@@ -212,7 +212,7 @@ async function wgFill(){ const E = $a('setWg'); if (!E) return;
     <div class="it"><div>${L('Prijavljen','Signed in')}</div><span>${ok(!!S)}</span></div>
     <div class="it"><div>${L('Natančna lokacija med uporabo','Precise location while in use')}</div><span>${ok(st.location)}</span></div>
     ${st.location ? '' : `<div class="nb">${L('Nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija: »Dovoli samo med uporabo« in vklopi »Uporabi natančno lokacijo«. Samo približna lokacija tu šteje kot »ni dovoljeno«.','Phone settings → apps → 2000-čaki → permissions → location: "Allow only while using" and turn on "Use precise location". Approximate only counts as "not allowed" here.')} <a id="wgSet" style="text-decoration:underline;cursor:pointer">${L('Odpri nastavitve','Open settings')}</a></div>`}
-    ${gpsWhy ? `<div class="it"><div>${L('Zadnja napaka GPS','Last GPS error')}</div><span><b>${gpsWhy === 'off' ? L('lokacija izklopljena','location off') : L('ni dovoljenja','no permission')}</b></span></div>` : ''}
+    ${gpsWhy ? `<div class="it"><div>${L('Zadnja napaka GPS','Last GPS error')}</div><span><b>${gpsWhy === 'off' ? L('lokacija izklopljena','location off') : gpsWhy === 'approx' ? L('le približna lokacija','approximate only') : gpsWhy === 'other' ? L('GPS se ni odzval','GPS did not answer') : L('ni dovoljenja','no permission')}</b></span></div>` : ''}
     ${st.enabled ? `<div class="it"><div>${L('Obvestila','Notifications')}</div><span>${ok(st.notifications)}</span></div>
       <div class="it"><div>${L('Čakajo na signal','Waiting for signal')}</div><span><b>${st.pending || 0}</b></span></div>
       <div class="it"><div>${L('Na domačem zaslonu','On the home screen')}</div><span><b>${st.placed || 0}</b></span></div>
@@ -238,20 +238,28 @@ async function gpsStart(){ if (gWatch) return;
     toast(L('📍 Spremljam vrhove (dokler je stran odprta) — na vrhu se potrdi sam.', '📍 Watching for summits (while this page is open) — confirmed automatically on top.')); gpsUI(); return; }
   if (!BGL){ toastErr(L('GPS vtičnik aplikacije ni dosegljiv — namesti najnovejšo različico aplikacije (Nastavitve → 📱 Android aplikacija).', 'The app\'s GPS plugin is not reachable — install the latest app version (Settings → 📱 Android app).')); return; }
   try{ await LNO.requestPermissions(); }catch(_){}   // Android 13+: needed for the notification while tracking
-  try{ gWatch = await BGL.addWatcher({backgroundTitle: L('Spremljam vrhove', 'Watching for summits'), backgroundMessage: L('Ko prideš na vrh, ga potrdim z GPS.', 'When you reach a summit it is confirmed by GPS.'),
-      requestPermissions: true, stale: false, distanceFilter: 10}, (loc, err) => {
-      if (err){ if (err.code === 'NOT_AUTHORIZED'){ gpsStop(); gpsRefused(err); } return; }
-      if (loc) gpsFix(loc); });
-    put(GTK, 1); toast(L('📍 Spremljam vrhove — na vrhu se potrdi sam.', '📍 Watching for summits — confirmed automatically on top.')); }
-  catch(e){ gWatch = null; toastErr(L('GPS ni na voljo: ', 'GPS not available: ') + (e.message || e)); }
-  gpsUI(); }
+  // permission first, then the watcher (v1.05). The plugin (1.2.26) adds its watcher while its own permission dialog is still open:
+  // the foreground service then fails to start without the permission and tracking stops as soon as the screen goes off.
+  let perm = '';
+  try{ let p = await BGL.checkPermissions(); if (p && p.location !== 'granted') p = await BGL.requestPermissions({permissions: ['location']}); perm = p && p.location || ''; }catch(_){}
+  if (perm && perm !== 'granted'){ gpsRefused({message: 'permission'}); gpsUI(); return; }
+  const add = async n => { try{ gWatch = await BGL.addWatcher({backgroundTitle: L('Spremljam vrhove', 'Watching for summits'), backgroundMessage: L('Ko prideš na vrh, ga potrdim z GPS.', 'When you reach a summit it is confirmed by GPS.'),
+        requestPermissions: perm !== 'granted', stale: false, distanceFilter: 10}, (loc, err) => {
+        if (err){ gpsStop();   // every error ends this watcher (before v1.05 only "not authorized" did: "Service not running." left a dead GPS on)
+          if (err.code !== 'NOT_AUTHORIZED' && n < 3) setTimeout(() => add(n + 1), 1500 * n); else gpsRefused(err); return; }
+        if (loc) gpsFix(loc); });
+      put(GTK, 1); if (n === 1) toast(L('📍 Spremljam vrhove — na vrhu se potrdi sam.', '📍 Watching for summits — confirmed automatically on top.')); }
+    catch(e){ gWatch = null; if (n < 3) return setTimeout(() => add(n + 1), 1500 * n); toastErr(L('GPS ni na voljo: ', 'GPS not available: ') + (e.message || e)); }
+    gpsUI(); };
+  await add(1); }
 // the app's GPS plugin said no. It says no for three different things (plugin source): the phone's location switch is off,
 // the permission was refused, or only "approximate" location is allowed (Samsung's default) - say which one, and if the page's own
 // location still works (it often does with approximate + precise mixed up), watch with that while the app is open.
 let gpsWhy = '';
-function gpsRefused(err){ const m = String(err && err.message || '');
+async function gpsRefused(err){ const m = String(err && err.message || '');
   gpsWhy = /disabled/i.test(m) ? 'off' : 'perm';
-  if (gpsWhy === 'off'){ toastErr(L('Lokacija na telefonu je izklopljena: povleci vrstico z vrha zaslona navzdol in tapni »Lokacija«.', 'Location is switched off on the phone: swipe down from the top of the screen and tap "Location".')); return; }
+  try{ const I = WGP && await WGP.info(); if (I){ gpsWhy = !I.locOn ? 'off' : I.fine ? (gpsWhy === 'off' ? 'off' : 'other') : I.coarse ? 'approx' : 'perm'; } }catch(_){}   // app ≥ v1.05: exact
+  if (gpsWhy === 'off'){ toastErr(L('Lokacija na telefonu je izklopljena: povleci vrstico z vrha zaslona navzdol in tapni »Lokacija«.', 'Location is switched off on the phone: swipe down from the top of the screen and tap "Location".')); try{ WGP && WGP.openSettings({what: 'location'}); }catch(_){} return; }
   if (!navigator.geolocation){ gpsAsk(); return; }
   navigator.geolocation.getCurrentPosition(pos => { const c = pos.coords;
       if (c.accuracy > 500){ gpsAsk(); return; }   // approximate only: cannot confirm a summit with it
@@ -260,8 +268,10 @@ function gpsRefused(err){ const m = String(err && err.message || '');
       gpsFix({latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, altitude: c.altitude, time: pos.timestamp}); put(GTK, 1); gpsUI();
       toast(L('📍 Spremljam vrhove, dokler je aplikacija odprta (GPS v ozadju ni dovoljen — glej ⚙ Nastavitve → Pripomoček).', '📍 Watching for summits while the app is open (background GPS not allowed — see ⚙ Settings → Widget).')); },
     () => gpsAsk(), {enableHighAccuracy: true, timeout: 20000, maximumAge: 0}); }
-function gpsAsk(){ toastErr(L('Aplikacija ima le približno lokacijo ali je nima: nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija → »Dovoli samo med uporabo« in vklopi »Uporabi natančno lokacijo«. Odpiram nastavitve …', 'The app has only approximate location or none: phone settings → apps → 2000-čaki → permissions → location → "Allow only while using" and turn on "Use precise location". Opening settings …'));
-  setTimeout(() => { try{ BGL.openSettings(); }catch(_){} }, 2500); }
+function gpsAsk(){ toastErr(gpsWhy === 'approx'
+    ? L('Aplikacija ima le PRIBLIŽNO lokacijo (pogosto na Samsungu). Odpiram nastavitve: Dovoljenja → Lokacija → vklopi »Uporabi natančno lokacijo«.', 'The app has only APPROXIMATE location (common on Samsung). Opening settings: Permissions → Location → turn on "Use precise location".')
+    : L('Aplikacija nima dovoljenja za lokacijo. Odpiram nastavitve: Dovoljenja → Lokacija → »Dovoli samo med uporabo aplikacije« in vklopi »Uporabi natančno lokacijo«.', 'The app has no location permission. Opening settings: Permissions → Location → "Allow only while using the app" and turn on "Use precise location".'));
+  setTimeout(() => { try{ WGP && WGP.info ? WGP.openSettings({what: 'app'}).catch(() => BGL.openSettings()) : BGL.openSettings(); }catch(_){ try{ BGL.openSettings(); }catch(_){} } }, 2500); }
 window.gpsWhy = () => gpsWhy;
 async function gpsStop(){ const id = gWatch; gWatch = null; gAcc = null; put(GTK, 0); gpsConfirm.t = 0;
   if (typeof id === 'string' && id[0] === 'w') navigator.geolocation.clearWatch(+id.slice(1)); else if (id) try{ await BGL.removeWatcher({id}); }catch(_){} gpsUI(); }
@@ -280,11 +290,13 @@ const appUpdCheck = async () => { if (document.getElementById('appUpd')) return;
   const c = get(K); let latest = c && Date.now() - c.t < 6 * 3600e3 ? c.v : null;
   if (!latest) try{ const j = await (await fetch('https://api.github.com/repos/taskrti76/Slovenija2k-Challenge/releases/latest')).json(); latest = String(j.tag_name || '').replace(/^app-v/, ''); put(K, {t: Date.now(), v: latest}); }catch(_){ return; }
   const n = v => v.split('.').map(Number), newer = (a, b) => { const x = n(a), y = n(b); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
-  if (!latest || !newer(latest, mine) || get('dvat3d_appskip') === latest) return;
+  // app shells before v1.05 (no SummitWidget.info) have the GPS / widget permission bugs: the update is required, no ×
+  let must = false; try{ if (WGP) must = !(await WGP.info().then(I => I && I.level >= 2).catch(() => false)); }catch(_){}
+  if (!latest || !newer(latest, mine) || (!must && get('dvat3d_appskip') === latest)) return;
   if (get('dvat3d_appntf') !== latest){ put('dvat3d_appntf', latest); try{ nShow([['📱 ' + L('Nova različica aplikacije', 'New app version') + ' ' + latest, L('Odpri aplikacijo in tapni »Posodobi«.', 'Open the app and tap »Update«.')]]); }catch(_){} }
   const bar = document.createElement('div'); bar.id = 'appUpd';
-  bar.innerHTML = `📱 ${L(`Nova različica aplikacije (${esc(latest)})`, `New app version (${esc(latest)})`)} <a href="https://github.com/taskrti76/Slovenija2k-Challenge/releases/latest/download/dvatisocaki.apk">${L('Posodobi','Update')}</a><button aria-label="${L('Zapri','Close')}">×</button>`;
-  bar.querySelector('button').onclick = () => { put('dvat3d_appskip', latest); bar.remove(); };
+  bar.innerHTML = `📱 ${must ? L(`Nujna posodobitev aplikacije (${esc(latest)}): popravki GPS in pripomočka`, `Required app update (${esc(latest)}): GPS and widget fixes`) : L(`Nova različica aplikacije (${esc(latest)})`, `New app version (${esc(latest)})`)} <a href="https://github.com/taskrti76/Slovenija2k-Challenge/releases/latest/download/dvatisocaki.apk">${L('Posodobi','Update')}</a>${must ? '' : `<button aria-label="${L('Zapri','Close')}">×</button>`}`;
+  if (!must) bar.querySelector('button').onclick = () => { put('dvat3d_appskip', latest); bar.remove(); };
   bar.querySelector('a').onclick = () => setTimeout(() => { bar.innerHTML = L('Prenašam … ko se prenese, tapni obvestilo in »Namesti«.', 'Downloading … when done, tap the notification and "Install".'); setTimeout(() => bar.remove(), 9000); }, 100);
   document.body.append(bar); };
 if (IN_APP){ setTimeout(appUpdCheck, 4000); setInterval(appUpdCheck, 6 * 3600e3); }

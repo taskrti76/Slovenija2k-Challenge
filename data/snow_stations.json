@@ -1,0 +1,422 @@
+[
+{
+"name": "Babno Polje",
+"lat": 45.6452,
+"lon": 14.5449,
+"alt": 756.0
+},
+{
+"name": "Blegoš",
+"lat": 46.1675,
+"lon": 14.0816,
+"alt": 1188.0
+},
+{
+"name": "Bohinjska Češnjica",
+"lat": 46.2942,
+"lon": 13.9422,
+"alt": 596.3
+},
+{
+"name": "Boršt Gorenja vas",
+"lat": 46.0869,
+"lon": 14.1806,
+"alt": 564.0
+},
+{
+"name": "Breginj",
+"lat": 46.2628,
+"lon": 13.4272,
+"alt": 545.6
+},
+{
+"name": "Bukovski vrh",
+"lat": 46.1401,
+"lon": 13.8885,
+"alt": 780.0
+},
+{
+"name": "Cerkniško jezero",
+"lat": 45.723,
+"lon": 14.3989,
+"alt": 585.8
+},
+{
+"name": "Gačnik",
+"lat": 46.6178,
+"lon": 15.6838,
+"alt": 292.0
+},
+{
+"name": "Godnje",
+"lat": 45.7549,
+"lon": 13.8436,
+"alt": 320.0
+},
+{
+"name": "Gornji Grad",
+"lat": 46.2987,
+"lon": 14.8063,
+"alt": 428.0
+},
+{
+"name": "Idrija",
+"lat": 46.0109,
+"lon": 14.0289,
+"alt": 325.0
+},
+{
+"name": "Iskrba",
+"lat": 45.5612,
+"lon": 14.858,
+"alt": 532.0
+},
+{
+"name": "Jeruzalem",
+"lat": 46.4759,
+"lon": 16.188,
+"alt": 335.0
+},
+{
+"name": "Jezersko",
+"lat": 46.4049,
+"lon": 14.5144,
+"alt": 893.7
+},
+{
+"name": "Kamniška Bistrica",
+"lat": 46.3087,
+"lon": 14.6033,
+"alt": 549.14
+},
+{
+"name": "Kanin",
+"lat": 46.3581,
+"lon": 13.4744,
+"alt": 2260.0
+},
+{
+"name": "Kočevje",
+"lat": 45.6458,
+"lon": 14.8496,
+"alt": 467.0
+},
+{
+"name": "Korensko sedlo",
+"lat": 46.5167,
+"lon": 13.7517,
+"alt": 1072.0
+},
+{
+"name": "Kranj",
+"lat": 46.2478,
+"lon": 14.3647,
+"alt": 403.0
+},
+{
+"name": "Kredarica",
+"lat": 46.3788,
+"lon": 13.8489,
+"alt": 2513.0
+},
+{
+"name": "Krn",
+"lat": 46.238,
+"lon": 13.658,
+"alt": 918.0
+},
+{
+"name": "Krvavec",
+"lat": 46.2973,
+"lon": 14.5333,
+"alt": 1740.0
+},
+{
+"name": "Kum",
+"lat": 46.0879,
+"lon": 15.0732,
+"alt": 1211.3
+},
+{
+"name": "Letališče Cerklje ob Krki",
+"lat": 45.9009,
+"lon": 15.5161,
+"alt": 154.0
+},
+{
+"name": "Letališče Edvarda Rusjana Maribor",
+"lat": 46.4797,
+"lon": 15.6821,
+"alt": 264.0
+},
+{
+"name": "Letališče Jožeta Pučnika Ljubljana",
+"lat": 46.2175,
+"lon": 14.4728,
+"alt": 364.0
+},
+{
+"name": "Lisca",
+"lat": 46.0678,
+"lon": 15.2849,
+"alt": 947.0
+},
+{
+"name": "Litija",
+"lat": 46.0652,
+"lon": 14.8186,
+"alt": 272.0
+},
+{
+"name": "Ljubljana",
+"lat": 46.0655,
+"lon": 14.5124,
+"alt": 299.0
+},
+{
+"name": "Logarska dolina",
+"lat": 46.3936,
+"lon": 14.6311,
+"alt": 776.0
+},
+{
+"name": "Logatec",
+"lat": 45.9077,
+"lon": 14.2032,
+"alt": 486.0
+},
+{
+"name": "Maribor",
+"lat": 46.5678,
+"lon": 15.6261,
+"alt": 279.0
+},
+{
+"name": "Marinča vas",
+"lat": 45.8719,
+"lon": 14.8178,
+"alt": 272.0
+},
+{
+"name": "Metlika",
+"lat": 45.6442,
+"lon": 15.3201,
+"alt": 210.0
+},
+{
+"name": "Mežica",
+"lat": 46.5296,
+"lon": 14.8597,
+"alt": 469.0
+},
+{
+"name": "Miklavž na Gorjancih",
+"lat": 45.7759,
+"lon": 15.3225,
+"alt": 959.0
+},
+{
+"name": "Murska Sobota",
+"lat": 46.6521,
+"lon": 16.1913,
+"alt": 188.0
+},
+{
+"name": "Nanos",
+"lat": 45.7711,
+"lon": 14.0538,
+"alt": 1241.8
+},
+{
+"name": "Nova vas - Bloke",
+"lat": 45.7689,
+"lon": 14.5088,
+"alt": 718.0
+},
+{
+"name": "Novo mesto",
+"lat": 45.8018,
+"lon": 15.1773,
+"alt": 220.0
+},
+{
+"name": "Osilnica",
+"lat": 45.5314,
+"lon": 14.6915,
+"alt": 331.3
+},
+{
+"name": "Pasja ravan",
+"lat": 46.0977,
+"lon": 14.2282,
+"alt": 1019.0
+},
+{
+"name": "Pavličevo sedlo",
+"lat": 46.4251,
+"lon": 14.5853,
+"alt": 1337.0
+},
+{
+"name": "Planina pod Golico",
+"lat": 46.4672,
+"lon": 14.0525,
+"alt": 957.0
+},
+{
+"name": "Planina v Podbočju",
+"lat": 45.829,
+"lon": 15.5066,
+"alt": 687.0
+},
+{
+"name": "Postojna",
+"lat": 45.7722,
+"lon": 14.1973,
+"alt": 538.0
+},
+{
+"name": "Predel",
+"lat": 46.4182,
+"lon": 13.5784,
+"alt": 1155.0
+},
+{
+"name": "Ptuj",
+"lat": 46.4197,
+"lon": 15.8492,
+"alt": 221.8
+},
+{
+"name": "Radegunda",
+"lat": 46.3661,
+"lon": 14.933,
+"alt": 794.0
+},
+{
+"name": "Rateče",
+"lat": 46.4971,
+"lon": 13.7129,
+"alt": 864.0
+},
+{
+"name": "Rogaška Slatina",
+"lat": 46.2409,
+"lon": 15.6439,
+"alt": 288.0
+},
+{
+"name": "Rogla",
+"lat": 46.453,
+"lon": 15.3315,
+"alt": 1495.0
+},
+{
+"name": "Rudno polje",
+"lat": 46.3463,
+"lon": 13.9235,
+"alt": 1344.0
+},
+{
+"name": "Slavnik",
+"lat": 45.5336,
+"lon": 13.976,
+"alt": 1020.0
+},
+{
+"name": "Slovenske Konjice",
+"lat": 46.3432,
+"lon": 15.4368,
+"alt": 328.5
+},
+{
+"name": "Sviščaki",
+"lat": 45.5756,
+"lon": 14.3988,
+"alt": 1302.0
+},
+{
+"name": "Šmartno pri Slovenj Gradcu",
+"lat": 46.4896,
+"lon": 15.1112,
+"alt": 455.0
+},
+{
+"name": "Tolmin - Volče",
+"lat": 46.1777,
+"lon": 13.718,
+"alt": 187.4
+},
+{
+"name": "Topol",
+"lat": 46.0941,
+"lon": 14.3713,
+"alt": 695.0
+},
+{
+"name": "Trije Kralji na Pohorju",
+"lat": 46.4399,
+"lon": 15.4567,
+"alt": 1230.0
+},
+{
+"name": "Trojane - Limovce",
+"lat": 46.1986,
+"lon": 14.9109,
+"alt": 673.0
+},
+{
+"name": "Uršlja gora",
+"lat": 46.4849,
+"lon": 14.9634,
+"alt": 1696.0
+},
+{
+"name": "Vogel",
+"lat": 46.2594,
+"lon": 13.8396,
+"alt": 1515.0
+},
+{
+"name": "Vrhnika",
+"lat": 45.9737,
+"lon": 14.2973,
+"alt": 310.0
+},
+{
+"name": "Vršič",
+"lat": 46.4329,
+"lon": 13.7478,
+"alt": 1684.0
+},
+{
+"name": "Zadlog",
+"lat": 45.9395,
+"lon": 14.0023,
+"alt": 716.0
+},
+{
+"name": "Zelenica",
+"lat": 46.4288,
+"lon": 14.2329,
+"alt": 1534.0
+},
+{
+"name": "Zgornja Kapla",
+"lat": 46.6434,
+"lon": 15.3502,
+"alt": 722.0
+},
+{
+"name": "Zgornja Radovna",
+"lat": 46.424,
+"lon": 13.9352,
+"alt": 777.0
+},
+{
+"name": "Zgornja Sorica",
+"lat": 46.2221,
+"lon": 14.0285,
+"alt": 846.0
+}
+]

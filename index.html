@@ -346,6 +346,7 @@
 #boot.out{opacity:0;pointer-events:none}#boot img{width:min(250px,60vw);height:auto;border-radius:22%;box-shadow:0 8px 30px rgba(0,0,0,.35)}#boot b{letter-spacing:.02em}
 #boot i{width:min(220px,56vw);height:4px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden;position:relative}#boot i::after{content:'';position:absolute;top:0;bottom:0;left:0;width:40%;background:#fff;border-radius:2px;animation:bootbar 1.1s ease-in-out infinite}
 @keyframes bootbar{from{transform:translateX(-100%)}to{transform:translateX(330%)}}</style>
+<script>window.PAGE_VER='ad80644277';</script>
 <script>/* experimental new look: ?v2=1 / ?v2=0 switches it (remembered); html.v2 scopes all of it (design.js) */
 /* looks: 0 = osnovni, 1 = nov videz, mk = markacija (nov videz + markacija skin and bottom bar) */
 try{ var q2=new URLSearchParams(location.search).get('v2'); if(q2!==null) localStorage.setItem('dvat3d_v2',q2==='mk'?'mk':q2==='1'?'1':'0'); var lv=localStorage.getItem('dvat3d_v2'); if(lv===null) lv='mk'; window.V2=lv==='1'||lv==='mk'; window.MK=lv==='mk'; }catch(e){ window.V2=true; window.MK=true; }
@@ -1173,8 +1174,10 @@ map.on('click',e=>{
     for(const o of O){ const od=o.valid.slice(0,10), di=SP.days.indexOf(od), dd=SP.days.indexOf(day); if(di<0||dd<di) continue;
       const m=spRaw(o.lat,o.lon,o.alt,od,0); if(m==null) continue; const r=(o.cm-m)*Math.pow(0.85,dd-di); if(Math.abs(r)>=0.5) S0.push([o.lat,o.lon,o.alt,r]); }
     if(S0.length){ f=(la,lo,h)=>f.at(la,lo)(h);
-      f.at=(la,lo)=>{ const N=[]; for(const [a,b,z,r] of S0){ const dk=Math.hypot((a-la)*111.3,(b-lo)*77); if(dk<=12) N.push([Math.exp(-((dk/5)**2)),z,r]); }   // stations near this point
-        return !N.length?()=>0:h=>{ let sw=0,sr=0; for(const [wh,z,r] of N){ const w=wh*Math.exp(-(((h-z)/250)**2)); sw+=w; sr+=w*r; } return sw>1e-3?sr/sw*Math.min(1,sw):0; }; }; }
+      // stations near this point: within 25 km, weight halves at ~8 km and ~250 m height difference (v1.05: was 12 km / 5 km and a weight
+      // that faded the correction to ~7 % 8 km away - Ravne got 0.4 cm next to Mežica's 6 cm)
+      f.at=(la,lo)=>{ const N=[]; for(const [a,b,z,r] of S0){ const dk=Math.hypot((a-la)*111.3,(b-lo)*77); if(dk<=25) N.push([Math.exp(-((dk/10)**2)),z,r]); }
+        return !N.length?()=>0:h=>{ let sw=0,sr=0; for(const [wh,z,r] of N){ const w=wh*Math.exp(-(((h-z)/300)**2)); sw+=w; sr+=w*r; } return sw>1e-3?sr/sw*Math.min(1,sw*3):0; }; }; }
     SCD.set(day,f); return f; }
   function satOutdated(la,lo,h){ if(!SAT||!SP||!SP.ls) return false; const b=SAT.m.bbox, X=Math.floor((lo-b[0])/(b[2]-b[0])*SAT.W), Y=Math.floor((b[3]-la)/(b[3]-b[1])*SAT.H);
     if(X<0||Y<0||X>=SAT.W||Y>=SAT.H) return false; const a=SAT.AN[Y*SAT.W+X]; return a!==255&&dOrd(SAT.m.date)-a<=lastSnowOrd(la,lo,h); }
@@ -3998,14 +4001,18 @@ if ('serviceWorker' in navigator && window.isSecureContext && location.protocol.
   const hadCtrl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(reg => {
     const check = () => reg.update().catch(() => {});
-    setInterval(check, 20 * 60e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    setInterval(check, 5 * 60e3); addEventListener('online', check); addEventListener('focus', check); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   }).catch(e => console.warn('sw', e));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
   let reloading = false;
   const busy = () => document.body.classList.contains('in360') || window.DRAW_ON || document.querySelector('#wxBig, .dlg.on, #tour.on, input:focus, textarea:focus');
   const go = () => { if (reloading) return; reloading = true; try{ sessionStorage.setItem('dvat3d_updated', '1'); }catch(_){} location.reload(); };
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  // the page itself always comes fresh from the network (service worker: network first), so after a new version the page is usually
+  // new already - the reload a few seconds later (when the new worker has cached the app) is only needed if it is not (v1.05)
+  const swVer = async () => { try{ const t = await (await fetch('sw.js', {cache: 'no-store'})).text(); return (t.match(/const VER = '([\w-]+)'/) || [])[1] || ''; }catch(_){ return ''; } };
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
     if (!hadCtrl || reloading) return;                 // first install: nothing to refresh
+    if (window.PAGE_VER && window.PAGE_VER === await swVer()) return;   // already the new page
     if (!busy()) return go();
     document.addEventListener('visibilitychange', () => { if (document.hidden) go(); });
     const iv = setInterval(() => { if (!busy()){ clearInterval(iv); go(); } }, 5000); });
@@ -4844,7 +4851,7 @@ async function wgFill(){ const E = $a('setWg'); if (!E) return;
     <div class="it"><div>${L('Prijavljen','Signed in')}</div><span>${ok(!!S)}</span></div>
     <div class="it"><div>${L('Natančna lokacija med uporabo','Precise location while in use')}</div><span>${ok(st.location)}</span></div>
     ${st.location ? '' : `<div class="nb">${L('Nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija: »Dovoli samo med uporabo« in vklopi »Uporabi natančno lokacijo«. Samo približna lokacija tu šteje kot »ni dovoljeno«.','Phone settings → apps → 2000-čaki → permissions → location: "Allow only while using" and turn on "Use precise location". Approximate only counts as "not allowed" here.')} <a id="wgSet" style="text-decoration:underline;cursor:pointer">${L('Odpri nastavitve','Open settings')}</a></div>`}
-    ${gpsWhy ? `<div class="it"><div>${L('Zadnja napaka GPS','Last GPS error')}</div><span><b>${gpsWhy === 'off' ? L('lokacija izklopljena','location off') : L('ni dovoljenja','no permission')}</b></span></div>` : ''}
+    ${gpsWhy ? `<div class="it"><div>${L('Zadnja napaka GPS','Last GPS error')}</div><span><b>${gpsWhy === 'off' ? L('lokacija izklopljena','location off') : gpsWhy === 'approx' ? L('le približna lokacija','approximate only') : gpsWhy === 'other' ? L('GPS se ni odzval','GPS did not answer') : L('ni dovoljenja','no permission')}</b></span></div>` : ''}
     ${st.enabled ? `<div class="it"><div>${L('Obvestila','Notifications')}</div><span>${ok(st.notifications)}</span></div>
       <div class="it"><div>${L('Čakajo na signal','Waiting for signal')}</div><span><b>${st.pending || 0}</b></span></div>
       <div class="it"><div>${L('Na domačem zaslonu','On the home screen')}</div><span><b>${st.placed || 0}</b></span></div>
@@ -4870,20 +4877,28 @@ async function gpsStart(){ if (gWatch) return;
     toast(L('📍 Spremljam vrhove (dokler je stran odprta) — na vrhu se potrdi sam.', '📍 Watching for summits (while this page is open) — confirmed automatically on top.')); gpsUI(); return; }
   if (!BGL){ toastErr(L('GPS vtičnik aplikacije ni dosegljiv — namesti najnovejšo različico aplikacije (Nastavitve → 📱 Android aplikacija).', 'The app\'s GPS plugin is not reachable — install the latest app version (Settings → 📱 Android app).')); return; }
   try{ await LNO.requestPermissions(); }catch(_){}   // Android 13+: needed for the notification while tracking
-  try{ gWatch = await BGL.addWatcher({backgroundTitle: L('Spremljam vrhove', 'Watching for summits'), backgroundMessage: L('Ko prideš na vrh, ga potrdim z GPS.', 'When you reach a summit it is confirmed by GPS.'),
-      requestPermissions: true, stale: false, distanceFilter: 10}, (loc, err) => {
-      if (err){ if (err.code === 'NOT_AUTHORIZED'){ gpsStop(); gpsRefused(err); } return; }
-      if (loc) gpsFix(loc); });
-    put(GTK, 1); toast(L('📍 Spremljam vrhove — na vrhu se potrdi sam.', '📍 Watching for summits — confirmed automatically on top.')); }
-  catch(e){ gWatch = null; toastErr(L('GPS ni na voljo: ', 'GPS not available: ') + (e.message || e)); }
-  gpsUI(); }
+  // permission first, then the watcher (v1.05). The plugin (1.2.26) adds its watcher while its own permission dialog is still open:
+  // the foreground service then fails to start without the permission and tracking stops as soon as the screen goes off.
+  let perm = '';
+  try{ let p = await BGL.checkPermissions(); if (p && p.location !== 'granted') p = await BGL.requestPermissions({permissions: ['location']}); perm = p && p.location || ''; }catch(_){}
+  if (perm && perm !== 'granted'){ gpsRefused({message: 'permission'}); gpsUI(); return; }
+  const add = async n => { try{ gWatch = await BGL.addWatcher({backgroundTitle: L('Spremljam vrhove', 'Watching for summits'), backgroundMessage: L('Ko prideš na vrh, ga potrdim z GPS.', 'When you reach a summit it is confirmed by GPS.'),
+        requestPermissions: perm !== 'granted', stale: false, distanceFilter: 10}, (loc, err) => {
+        if (err){ gpsStop();   // every error ends this watcher (before v1.05 only "not authorized" did: "Service not running." left a dead GPS on)
+          if (err.code !== 'NOT_AUTHORIZED' && n < 3) setTimeout(() => add(n + 1), 1500 * n); else gpsRefused(err); return; }
+        if (loc) gpsFix(loc); });
+      put(GTK, 1); if (n === 1) toast(L('📍 Spremljam vrhove — na vrhu se potrdi sam.', '📍 Watching for summits — confirmed automatically on top.')); }
+    catch(e){ gWatch = null; if (n < 3) return setTimeout(() => add(n + 1), 1500 * n); toastErr(L('GPS ni na voljo: ', 'GPS not available: ') + (e.message || e)); }
+    gpsUI(); };
+  await add(1); }
 // the app's GPS plugin said no. It says no for three different things (plugin source): the phone's location switch is off,
 // the permission was refused, or only "approximate" location is allowed (Samsung's default) - say which one, and if the page's own
 // location still works (it often does with approximate + precise mixed up), watch with that while the app is open.
 let gpsWhy = '';
-function gpsRefused(err){ const m = String(err && err.message || '');
+async function gpsRefused(err){ const m = String(err && err.message || '');
   gpsWhy = /disabled/i.test(m) ? 'off' : 'perm';
-  if (gpsWhy === 'off'){ toastErr(L('Lokacija na telefonu je izklopljena: povleci vrstico z vrha zaslona navzdol in tapni »Lokacija«.', 'Location is switched off on the phone: swipe down from the top of the screen and tap "Location".')); return; }
+  try{ const I = WGP && await WGP.info(); if (I){ gpsWhy = !I.locOn ? 'off' : I.fine ? (gpsWhy === 'off' ? 'off' : 'other') : I.coarse ? 'approx' : 'perm'; } }catch(_){}   // app ≥ v1.05: exact
+  if (gpsWhy === 'off'){ toastErr(L('Lokacija na telefonu je izklopljena: povleci vrstico z vrha zaslona navzdol in tapni »Lokacija«.', 'Location is switched off on the phone: swipe down from the top of the screen and tap "Location".')); try{ WGP && WGP.openSettings({what: 'location'}); }catch(_){} return; }
   if (!navigator.geolocation){ gpsAsk(); return; }
   navigator.geolocation.getCurrentPosition(pos => { const c = pos.coords;
       if (c.accuracy > 500){ gpsAsk(); return; }   // approximate only: cannot confirm a summit with it
@@ -4892,8 +4907,10 @@ function gpsRefused(err){ const m = String(err && err.message || '');
       gpsFix({latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, altitude: c.altitude, time: pos.timestamp}); put(GTK, 1); gpsUI();
       toast(L('📍 Spremljam vrhove, dokler je aplikacija odprta (GPS v ozadju ni dovoljen — glej ⚙ Nastavitve → Pripomoček).', '📍 Watching for summits while the app is open (background GPS not allowed — see ⚙ Settings → Widget).')); },
     () => gpsAsk(), {enableHighAccuracy: true, timeout: 20000, maximumAge: 0}); }
-function gpsAsk(){ toastErr(L('Aplikacija ima le približno lokacijo ali je nima: nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija → »Dovoli samo med uporabo« in vklopi »Uporabi natančno lokacijo«. Odpiram nastavitve …', 'The app has only approximate location or none: phone settings → apps → 2000-čaki → permissions → location → "Allow only while using" and turn on "Use precise location". Opening settings …'));
-  setTimeout(() => { try{ BGL.openSettings(); }catch(_){} }, 2500); }
+function gpsAsk(){ toastErr(gpsWhy === 'approx'
+    ? L('Aplikacija ima le PRIBLIŽNO lokacijo (pogosto na Samsungu). Odpiram nastavitve: Dovoljenja → Lokacija → vklopi »Uporabi natančno lokacijo«.', 'The app has only APPROXIMATE location (common on Samsung). Opening settings: Permissions → Location → turn on "Use precise location".')
+    : L('Aplikacija nima dovoljenja za lokacijo. Odpiram nastavitve: Dovoljenja → Lokacija → »Dovoli samo med uporabo aplikacije« in vklopi »Uporabi natančno lokacijo«.', 'The app has no location permission. Opening settings: Permissions → Location → "Allow only while using the app" and turn on "Use precise location".'));
+  setTimeout(() => { try{ WGP && WGP.info ? WGP.openSettings({what: 'app'}).catch(() => BGL.openSettings()) : BGL.openSettings(); }catch(_){ try{ BGL.openSettings(); }catch(_){} } }, 2500); }
 window.gpsWhy = () => gpsWhy;
 async function gpsStop(){ const id = gWatch; gWatch = null; gAcc = null; put(GTK, 0); gpsConfirm.t = 0;
   if (typeof id === 'string' && id[0] === 'w') navigator.geolocation.clearWatch(+id.slice(1)); else if (id) try{ await BGL.removeWatcher({id}); }catch(_){} gpsUI(); }
@@ -4912,11 +4929,13 @@ const appUpdCheck = async () => { if (document.getElementById('appUpd')) return;
   const c = get(K); let latest = c && Date.now() - c.t < 6 * 3600e3 ? c.v : null;
   if (!latest) try{ const j = await (await fetch('https://api.github.com/repos/taskrti76/Slovenija2k-Challenge/releases/latest')).json(); latest = String(j.tag_name || '').replace(/^app-v/, ''); put(K, {t: Date.now(), v: latest}); }catch(_){ return; }
   const n = v => v.split('.').map(Number), newer = (a, b) => { const x = n(a), y = n(b); for (let i = 0; i < 3; i++){ if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
-  if (!latest || !newer(latest, mine) || get('dvat3d_appskip') === latest) return;
+  // app shells before v1.05 (no SummitWidget.info) have the GPS / widget permission bugs: the update is required, no ×
+  let must = false; try{ if (WGP) must = !(await WGP.info().then(I => I && I.level >= 2).catch(() => false)); }catch(_){}
+  if (!latest || !newer(latest, mine) || (!must && get('dvat3d_appskip') === latest)) return;
   if (get('dvat3d_appntf') !== latest){ put('dvat3d_appntf', latest); try{ nShow([['📱 ' + L('Nova različica aplikacije', 'New app version') + ' ' + latest, L('Odpri aplikacijo in tapni »Posodobi«.', 'Open the app and tap »Update«.')]]); }catch(_){} }
   const bar = document.createElement('div'); bar.id = 'appUpd';
-  bar.innerHTML = `📱 ${L(`Nova različica aplikacije (${esc(latest)})`, `New app version (${esc(latest)})`)} <a href="https://github.com/taskrti76/Slovenija2k-Challenge/releases/latest/download/dvatisocaki.apk">${L('Posodobi','Update')}</a><button aria-label="${L('Zapri','Close')}">×</button>`;
-  bar.querySelector('button').onclick = () => { put('dvat3d_appskip', latest); bar.remove(); };
+  bar.innerHTML = `📱 ${must ? L(`Nujna posodobitev aplikacije (${esc(latest)}): popravki GPS in pripomočka`, `Required app update (${esc(latest)}): GPS and widget fixes`) : L(`Nova različica aplikacije (${esc(latest)})`, `New app version (${esc(latest)})`)} <a href="https://github.com/taskrti76/Slovenija2k-Challenge/releases/latest/download/dvatisocaki.apk">${L('Posodobi','Update')}</a>${must ? '' : `<button aria-label="${L('Zapri','Close')}">×</button>`}`;
+  if (!must) bar.querySelector('button').onclick = () => { put('dvat3d_appskip', latest); bar.remove(); };
   bar.querySelector('a').onclick = () => setTimeout(() => { bar.innerHTML = L('Prenašam … ko se prenese, tapni obvestilo in »Namesti«.', 'Downloading … when done, tap the notification and "Install".'); setTimeout(() => bar.remove(), 9000); }, 100);
   document.body.append(bar); };
 if (IN_APP){ setTimeout(appUpdCheck, 4000); setInterval(appUpdCheck, 6 * 3600e3); }
@@ -6850,6 +6869,25 @@ html.mk #v2rail .logo{background:${RED}!important;color:#fff!important}
 html.mk #v360 .vb{border:2px solid ${INK}}html.mk #v360 .vb .seg button.on,html.mk #v360 .vb button.on{background:${RED}!important;color:#fff!important}
 html.mk #v360 .v2x{border:2px solid ${INK}}
 html.mk #mkdock{display:none}
+/* v1.05 Markacija on the computer (design board "PC A"): same layout, the blaze as the theme - rail logo + count, peak list rows
+   with blaze ticks (ring = not yet, red with a white middle = climbed), the range as a black band, the progress as one dot per peak */
+html.mk #v2rail .logo{background:none!important;width:44px;height:44px;padding:0}html.mk #v2rail .logo svg{width:44px!important;height:44px!important;stroke:none!important}
+html.mk #mkrc{display:block;font:700 15px ${CD};color:${RED};text-align:center;margin:-2px 0 6px;letter-spacing:.02em}
+html.mk #v2rail .rl span{font-weight:600}
+html.mk #drawer{border-right:2px solid ${INK}!important;box-shadow:none!important}
+html.mk #dlist .it input[type=checkbox],html.mk .maplibregl-popup-content .v2p input[type=checkbox]{-webkit-appearance:none;appearance:none;width:20px!important;height:20px!important;margin:0 2px 0 0;border-radius:50%;
+  border:2.5px solid #B9B4AA;background:var(--solid,#fff);cursor:pointer;flex:none;box-sizing:border-box;transition:background .15s,border-color .15s}
+html.mk #dlist .it input[type=checkbox]:hover{border-color:${RED}}
+html.mk #dlist .it input[type=checkbox]:checked,html.mk .maplibregl-popup-content .v2p input[type=checkbox]:checked{border:0;background:radial-gradient(circle,#fff 0 3.6px,${RED} 4.2px)}
+html.mk #dlist .it .rk{font:700 13px ${CD}!important;letter-spacing:.02em;background:none!important;border:1.5px solid var(--line,#DAD6CE);border-radius:8px;padding:0 5px}
+html.mk #dlist .it .el{font-family:${CD};font-size:1.08em;font-weight:700}
+${PC}{
+  html.mk #dlist .rg{background:var(--mkbtn)!important;color:#fff!important;font:700 15px ${CD}!important;text-transform:uppercase;letter-spacing:.05em;padding:7px 16px!important;border:0!important;margin:0}
+  html.mk #dlist .rg .cnt,html.mk #dlist .rg .chev{color:#fff!important;opacity:.85;font-family:Inter,system-ui,sans-serif;font-size:12.5px;font-weight:600;text-transform:none}
+  html.mk .pmain .bar{display:none}
+  html.mk #mkdots83{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0 2px}html.mk #mkdots83 i{width:9px;height:9px;border-radius:50%;background:#E2DED6}
+  html.mk #mkdots83 i.on{background:radial-gradient(circle,#fff 0 1.6px,${RED} 2px)}html.mk.dk #mkdots83 i{background:#3A3F3D}
+}
 ${PH}{
   html.mk #fabTab{display:none!important}
   html.mk #mkdock{display:block;position:absolute;z-index:8;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));height:64px;background:var(--solid);border:2px solid ${INK};border-radius:32px;box-sizing:border-box;overflow:hidden;touch-action:pan-y}
@@ -6963,7 +7001,15 @@ if (fb){
     fab.style.setProperty('left', (x - w / 2).toFixed(1) + 'px', 'important'); fab.style.setProperty('top', (y - h / 2).toFixed(1) + 'px', 'important');
     fab.style.setProperty('bottom', 'auto', 'important'); fab.style.setProperty('right', 'auto', 'important'); fab.style.setProperty('margin', '0', 'important'); };
   window.mkCentre = centre; addEventListener('resize', () => setTimeout(centre, 80)); new ResizeObserver(() => centre()).observe(dock); setTimeout(centre, 300); setInterval(centre, 2000); }
-const vc = $('vcount3'), up = () => { const m = (vc && vc.textContent || '').match(/(\d+)\s*\/\s*(\d+)/), c = $('mkcnt'); if (m && c) c.textContent = `${m[1]}/${m[2]}`; };
+// rail (computer): the blaze as the logo, the count under it; peak list: one dot per main-list peak, climbed ones red
+const BLAZE = '<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="#C8102E" stroke="#141414" stroke-width="2"/><circle cx="22" cy="22" r="8" fill="#fff"/></svg>';
+const rail = () => { const lg = document.querySelector('#v2rail .logo'); if (!lg || lg.dataset.mk) return; lg.dataset.mk = 1; lg.innerHTML = BLAZE;
+  if (!$('mkrc')){ const c = document.createElement('span'); c.id = 'mkrc'; lg.after(c); } up(); };
+const vc = $('vcount3'), up = () => { const m = (vc && vc.textContent || '').match(/(\d+)\s*\/\s*(\d+)/), c = $('mkcnt'); if (m && c) c.textContent = `${m[1]}/${m[2]}`;
+  const r = $('mkrc'); if (m && r) r.textContent = `${m[1]}/${m[2]}`;
+  const bar = document.querySelector('.pmain .bar'); if (m && bar && +m[2] <= 120){ let d = $('mkdots83'); if (!d){ d = document.createElement('div'); d.id = 'mkdots83'; bar.after(d); }
+    const a = +m[1], b = +m[2]; if (d.childElementCount !== b || d.dataset.a !== String(a)){ d.dataset.a = a; d.innerHTML = Array.from({length: b}, (_, i) => `<i${i < a ? ' class="on"' : ''}></i>`).join(''); d.title = `${a} / ${b}`; } } };
+rail(); setInterval(rail, 2000);
 if (vc) new MutationObserver(up).observe(vc, {childList: true, characterData: true, subtree: true});
 build(); setInterval(build, 3000); setInterval(() => { if (!$('mkdots') && PAGES.length) go(PG, true); }, 1000);   // the menu button's face can be redrawn
 window.mkDockPage = go;   // the guide shows the pages

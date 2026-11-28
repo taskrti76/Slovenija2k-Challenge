@@ -303,14 +303,18 @@ if ('serviceWorker' in navigator && window.isSecureContext && location.protocol.
   const hadCtrl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(reg => {
     const check = () => reg.update().catch(() => {});
-    setInterval(check, 20 * 60e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    setInterval(check, 5 * 60e3); addEventListener('online', check); addEventListener('focus', check); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   }).catch(e => console.warn('sw', e));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
   let reloading = false;
   const busy = () => document.body.classList.contains('in360') || window.DRAW_ON || document.querySelector('#wxBig, .dlg.on, #tour.on, input:focus, textarea:focus');
   const go = () => { if (reloading) return; reloading = true; try{ sessionStorage.setItem('dvat3d_updated', '1'); }catch(_){} location.reload(); };
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  // the page itself always comes fresh from the network (service worker: network first), so after a new version the page is usually
+  // new already - the reload a few seconds later (when the new worker has cached the app) is only needed if it is not (v1.05)
+  const swVer = async () => { try{ const t = await (await fetch('sw.js', {cache: 'no-store'})).text(); return (t.match(/const VER = '([\w-]+)'/) || [])[1] || ''; }catch(_){ return ''; } };
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
     if (!hadCtrl || reloading) return;                 // first install: nothing to refresh
+    if (window.PAGE_VER && window.PAGE_VER === await swVer()) return;   // already the new page
     if (!busy()) return go();
     document.addEventListener('visibilitychange', () => { if (document.hidden) go(); });
     const iv = setInterval(() => { if (!busy()){ clearInterval(iv); go(); } }, 5000); });
