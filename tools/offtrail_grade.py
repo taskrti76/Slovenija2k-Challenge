@@ -116,6 +116,13 @@ def ways():
         if g: a = np.array(g); out.append((a, a[:, 0].min(), a[:, 0].max(), a[:, 1].min(), a[:, 1].max(), int(W['s'][i] or 0), i))
     return out
 
+def ot_grade(deg, lc):
+    """Ground + steepness (web-v1.04, same as otGrade in src/trails.js): forest / shrubs at most T4; grass, rock, scree, snow:
+    T3 <35° · T4 <44° · T5 <50° · T6 <60° · rock / snow ≥60° = 7 (climbing, UIAA II+). deg = effective angle (ground adjusted)."""
+    if lc in ('gozd', 'grmovje'): return 2 if deg < 35 else 3 if deg < 45 else 4
+    if deg >= 60 and lc in ('skala', 'sneg'): return 7
+    return 3 if deg < 35 else 4 if deg < 44 else 5 if deg < 50 else 6
+
 def grade(p, W, fake):
     lat0, lon0 = p['lat'], p['lon']; cx, cy = mx(lon0), my(lat0); mpp = 40075016.7 * math.cos(math.radians(lat0)) / ((2 ** Z) * TS)
     r = HALF / mpp; x0, y0 = int(cx - r), int(cy - r); n = int(2 * r)
@@ -227,7 +234,7 @@ def main():
         k = max(k, 2.0); bands = [(c + k * (g + .5), g) for g in (2, 3, 4, 5)]
     else: bands = BANDS   # no calibration possible: the old guess
     print('bands (crux below -> T):', bands, flush=True)
-    for r in out.values(): r['s'] = next((t for lim, t in bands if r['deg'] < lim), 6); hist[r['s']] = hist.get(r['s'], 0) + 1
+    for r in out.values(): r['s'] = ot_grade(r['deg'], r['lc']); hist[r['s']] = hist.get(r['s'], 0) + 1   # bands only reported in _calib now
     out['_calib'] = {'bands': [[round(l, 1), g] for l, g in bands], 'median': {str(g): round(m, 1) for g, m in med.items()}, 'n': {str(g): len(v) for g, v in CAL.items()}}
     json.dump(out, open(os.path.join(R, 'data', 'offtrail.json'), 'w', encoding='utf8'), separators=(',', ':'), sort_keys=True, ensure_ascii=False)
     print(len(out) - 1, 'off-trail summits; T histogram', dict(sorted(hist.items())))

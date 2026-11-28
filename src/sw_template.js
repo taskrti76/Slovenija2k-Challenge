@@ -20,9 +20,10 @@ self.addEventListener('activate', e => {
     for (const k of ks){ try{ const oc = await caches.open(k); for (const r of await oc.keys()) if (!(await nc.match(r))){ const h = await oc.match(r); if (h) await nc.put(r, h); } }catch(_){} }
     await Promise.all(ks.map(k => caches.delete(k))); await self.clients.claim(); })());
 });
-const isTile = u => /tiles\.mapterhorn\.com\/\d+\/|arcgisonline\.com\/.*\/tile\/|tile\.opentopomap\.org\/|tile\.waymarkedtrails\.org\/|\/dof050[\w-]*\/\d+\/\d+\/\d+\.webp|tiles\.openfreemap\.org\/(fonts|planet)\//.test(u);
+const isTile = u => /tiles\.mapterhorn\.com\/\d+\/|arcgisonline\.com\/.*\/tile\/|ibasemaps-api\.arcgis\.com\/.*\/tile\/|tile\.opentopomap\.org\/|tile\.waymarkedtrails\.org\/|\/dof050[\w-]*\/\d+\/\d+\/\d+\.webp|tiles\.openfreemap\.org\/(fonts|planet)\//.test(u);
 // Esri satellite comes from two hosts (server. / services.arcgisonline.com - twice the parallel downloads); cached under one name
-const keyOf = u => u.replace('//services.arcgisonline.com/', '//server.arcgisonline.com/');
+// Esri with our key (ibasemaps-api, ?token=…) is the same picture: one cache name for all three, so a new key keeps the cache
+const keyOf = u => u.replace('//services.arcgisonline.com/', '//server.arcgisonline.com/').replace(/^https:\/\/ibasemaps-api\.arcgis\.com\/arcgis\/rest\/services\/World_Imagery\/MapServer\/tile\/(\d+\/\d+\/\d+)\?.*$/, 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$1');
 // trimming the tile cache lists every key (thousands) - done once a while after loading calms down, not after every tile
 let trimT = 0, trimming = false;
 function trimLater(){ clearTimeout(trimT); trimT = setTimeout(trim, 20000); }

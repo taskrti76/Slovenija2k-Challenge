@@ -97,6 +97,7 @@ ${PH}{
   html.mk #mkdock button .lb{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   html.mk #mkdock button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
   html.mk #mkdock button .bdg{position:absolute;top:4px;right:calc(50% - 20px)}
+  html.mk #fab .fb .bdg{display:none!important}
   html.mk #mkdock .cnt{font:700 18px ${CD};color:var(--mkcnt);line-height:22px}
   html.mk #mkdock .gap{flex:0 0 70px}
   html.mk #fab:not(.open) .fb .fi{display:none!important}
@@ -158,13 +159,15 @@ dock.innerHTML = '<div class="trk"></div><div class="dots"></div>'; B.append(doc
 const trk = dock.querySelector('.trk'), dots = dock.querySelector('.dots');
 let PG = 0, PAGES = [], sig = '';
 const items = () => window.fabItemsList ? fabItemsList() : [];
+window.mkBuild = () => { sig = ''; build(); };
 function build(){ const it = items(), first = ['◧', '🗓', '👤'], rest = it.filter(x => !first.includes(x[0]));
   const s2 = it.map(x => x[0] + x[1] + (x[3] || '')).join('|'); if (s2 === sig) return; sig = s2;
   const P1 = [['peaks'], ...first.map(k => it.find(x => x[0] === k) || [k])];
   PAGES = [P1]; for (let i = 0; i < rest.length; i += 4) PAGES.push(rest.slice(i, i + 4));
   const btn = x => { if (!x) return '<span class="ph"></span>';
     if (x[0] === 'peaks') return `<button data-k="peaks"><span class="cnt" id="mkcnt">0/0</span>${L('Vrhovi','Peaks')}</button>`;
-    return `<button data-k="${x[0]}">${(window.V2I && V2I[x[0]]) || IC[x[0]] || x[0]}<span class="lb">${SHORT[x[0]] || x[1]}</span>${x[3] ? `<i class="bdg">${x[3]}</i>` : ''}</button>`; };
+    const bd = x[3] || (x[0] === '👤' && window.socBadgeN && socBadgeN()) || '';   // friend requests / invites: on "Jaz", not on the blaze (it looked like a GPS alert)
+    return `<button data-k="${x[0]}">${(window.V2I && V2I[x[0]]) || IC[x[0]] || x[0]}<span class="lb">${SHORT[x[0]] || x[1]}</span>${bd ? `<i class="bdg">${bd}</i>` : ''}</button>`; };
   trk.innerHTML = PAGES.map(p => `<div class="pg">${btn(p[0])}${btn(p[1])}<span class="gap"></span>${btn(p[2])}${btn(p[3])}</div>`).join('');
   dots.innerHTML = PAGES.map((_, i) => `<i class="${i === PG ? 'on' : ''}"></i>`).join(''); if (PG >= PAGES.length) PG = 0; go(PG, true); up(); }
 function go(i, inst){ setTimeout(() => window.mkCentre && mkCentre(), inst ? 0 : 320); PG = (i + PAGES.length) % PAGES.length; trk.style.transition = inst ? 'none' : ''; trk.style.transform = matchMedia('(max-height:500px) and (pointer:coarse) and (orientation:landscape)').matches ? `translateY(${-PG * 100}%)` : `translateX(${-PG * 100}%)`;

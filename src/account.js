@@ -208,17 +208,21 @@ async function wgFill(){ const E = $a('setWg'); if (!E) return;
   const ok = v => v ? `<b style="color:#2E7D4F">${L('dovoljeno','allowed')}</b>` : `<b style="color:#C8102E">${L('ni dovoljeno','not allowed')}</b>`;
   E.innerHTML = `<label class="it" style="cursor:pointer"><div><b>${L('Potrdi vrh na domačem zaslonu','Confirm summits from the home screen')}</b></div><span><input type="checkbox" id="wgOn" ${st.enabled ? 'checked' : ''} ${S ? '' : 'disabled'}></span></label>
     <div class="nb" style="margin:4px 0 8px">${L('Na vrhu tapni markacijo na pripomočku: en GPS odčitek, najbližji vrh se potrdi (do 80 m). Brez signala se shrani in pošlje sam, ko je signal. Lokacijo prebere samo ob tapu.','On the summit tap the blaze on the widget: one GPS fix, the nearest summit is confirmed (within 80 m). Without signal it is saved and sent by itself later. Location is read only when you tap.')}</div>
-    ${S ? '' : `<div class="nb">${L('Za pripomoček se prijavi.','Sign in to use the widget.')}</div>`}
-    ${st.enabled ? `<div class="it"><div>${L('Lokacija med uporabo','Location while in use')}</div><span>${ok(st.location)}</span></div>
-      <div class="it"><div>${L('Obvestila','Notifications')}</div><span>${ok(st.notifications)}</span></div>
+    ${S ? '' : `<div class="nb">${L('Za pripomoček se prijavi (⚙ Nastavitve → Račun) — brez računa stikala ni mogoče vklopiti.','Sign in to use the widget (⚙ Settings → Account) — without an account the switch stays off.')}</div>`}
+    <div class="it"><div>${L('Prijavljen','Signed in')}</div><span>${ok(!!S)}</span></div>
+    <div class="it"><div>${L('Natančna lokacija med uporabo','Precise location while in use')}</div><span>${ok(st.location)}</span></div>
+    ${st.location ? '' : `<div class="nb">${L('Nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija: »Dovoli samo med uporabo« in vklopi »Uporabi natančno lokacijo«. Samo približna lokacija tu šteje kot »ni dovoljeno«.','Phone settings → apps → 2000-čaki → permissions → location: "Allow only while using" and turn on "Use precise location". Approximate only counts as "not allowed" here.')} <a id="wgSet" style="text-decoration:underline;cursor:pointer">${L('Odpri nastavitve','Open settings')}</a></div>`}
+    ${gpsWhy ? `<div class="it"><div>${L('Zadnja napaka GPS','Last GPS error')}</div><span><b>${gpsWhy === 'off' ? L('lokacija izklopljena','location off') : L('ni dovoljenja','no permission')}</b></span></div>` : ''}
+    ${st.enabled ? `<div class="it"><div>${L('Obvestila','Notifications')}</div><span>${ok(st.notifications)}</span></div>
       <div class="it"><div>${L('Čakajo na signal','Waiting for signal')}</div><span><b>${st.pending || 0}</b></span></div>
       <div class="it"><div>${L('Na domačem zaslonu','On the home screen')}</div><span><b>${st.placed || 0}</b></span></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="sb pri" id="wgPin">${L('Dodaj na domači zaslon','Add to home screen')}</button><button class="sb" id="wgPinS">${L('Mali (2×1)','Small (2×1)')}</button></div>` : ''}`;
   const on = $a('wgOn'); if (on) on.onchange = async () => { on.disabled = true;
     try{ if (on.checked){ const k = await rpc('widget_key_create', {device: 'Android'}, true); await WGP.enable({key: k, url: SB, apikey: KEY, lang: window.LANG === 'en' ? 'en' : 'sl'}); toast(L('Pripomoček je vklopljen.','Widget on.')); }
       else { const r = await WGP.disable(); if (r && r.key) rpc('widget_key_revoke', {k: r.key}, true).catch(() => {}); } }
-    catch(e){ toastErr(L('Ni šlo: ','Failed: ') + (e.message || e)); }
+    catch(e){ toastErr(L('Pripomočka ni bilo mogoče vklopiti: ','Could not switch the widget on: ') + (e.message || e) + (S ? '' : ' — ' + L('prijavi se','sign in'))); on.checked = false; }
     wgFill(); };
+  const ws = $a('wgSet'); if (ws) ws.onclick = () => { try{ BGL.openSettings(); }catch(_){} };
   const pin = small => WGP.pin({small}).then(r => { if (!r || !r.ok) toast(L('Dolgo pritisni prazen del domačega zaslona → Pripomočki → 2000-čaki.','Long-press an empty spot on the home screen → Widgets → 2000-čaki.')); }).catch(() => {});
   const p1 = $a('wgPin'), p2 = $a('wgPinS'); if (p1) p1.onclick = () => pin(false); if (p2) p2.onclick = () => pin(true); }
 window.onSettingsOpen = () => { if (IN_APP) wgFill(); };
@@ -236,11 +240,29 @@ async function gpsStart(){ if (gWatch) return;
   try{ await LNO.requestPermissions(); }catch(_){}   // Android 13+: needed for the notification while tracking
   try{ gWatch = await BGL.addWatcher({backgroundTitle: L('Spremljam vrhove', 'Watching for summits'), backgroundMessage: L('Ko prideš na vrh, ga potrdim z GPS.', 'When you reach a summit it is confirmed by GPS.'),
       requestPermissions: true, stale: false, distanceFilter: 10}, (loc, err) => {
-      if (err){ if (err.code === 'NOT_AUTHORIZED'){ gpsStop(); toastErr(L('Dovoli lokacijo in vklopi »Natančna lokacija« (nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija).', 'Allow location and turn on "Precise location" (phone settings → apps → 2000-čaki → permissions → location).')); try{ BGL.openSettings(); }catch(_){} } return; }
+      if (err){ if (err.code === 'NOT_AUTHORIZED'){ gpsStop(); gpsRefused(err); } return; }
       if (loc) gpsFix(loc); });
     put(GTK, 1); toast(L('📍 Spremljam vrhove — na vrhu se potrdi sam.', '📍 Watching for summits — confirmed automatically on top.')); }
   catch(e){ gWatch = null; toastErr(L('GPS ni na voljo: ', 'GPS not available: ') + (e.message || e)); }
   gpsUI(); }
+// the app's GPS plugin said no. It says no for three different things (plugin source): the phone's location switch is off,
+// the permission was refused, or only "approximate" location is allowed (Samsung's default) - say which one, and if the page's own
+// location still works (it often does with approximate + precise mixed up), watch with that while the app is open.
+let gpsWhy = '';
+function gpsRefused(err){ const m = String(err && err.message || '');
+  gpsWhy = /disabled/i.test(m) ? 'off' : 'perm';
+  if (gpsWhy === 'off'){ toastErr(L('Lokacija na telefonu je izklopljena: povleci vrstico z vrha zaslona navzdol in tapni »Lokacija«.', 'Location is switched off on the phone: swipe down from the top of the screen and tap "Location".')); return; }
+  if (!navigator.geolocation){ gpsAsk(); return; }
+  navigator.geolocation.getCurrentPosition(pos => { const c = pos.coords;
+      if (c.accuracy > 500){ gpsAsk(); return; }   // approximate only: cannot confirm a summit with it
+      gWatch = 'w' + navigator.geolocation.watchPosition(p => { const q = p.coords; gpsFix({latitude: q.latitude, longitude: q.longitude, accuracy: q.accuracy, altitude: q.altitude, time: p.timestamp}); },
+        () => {}, {enableHighAccuracy: true, maximumAge: 5000, timeout: 30000});
+      gpsFix({latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, altitude: c.altitude, time: pos.timestamp}); put(GTK, 1); gpsUI();
+      toast(L('📍 Spremljam vrhove, dokler je aplikacija odprta (GPS v ozadju ni dovoljen — glej ⚙ Nastavitve → Pripomoček).', '📍 Watching for summits while the app is open (background GPS not allowed — see ⚙ Settings → Widget).')); },
+    () => gpsAsk(), {enableHighAccuracy: true, timeout: 20000, maximumAge: 0}); }
+function gpsAsk(){ toastErr(L('Aplikacija ima le približno lokacijo ali je nima: nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija → »Dovoli samo med uporabo« in vklopi »Uporabi natančno lokacijo«. Odpiram nastavitve …', 'The app has only approximate location or none: phone settings → apps → 2000-čaki → permissions → location → "Allow only while using" and turn on "Use precise location". Opening settings …'));
+  setTimeout(() => { try{ BGL.openSettings(); }catch(_){} }, 2500); }
+window.gpsWhy = () => gpsWhy;
 async function gpsStop(){ const id = gWatch; gWatch = null; gAcc = null; put(GTK, 0); gpsConfirm.t = 0;
   if (typeof id === 'string' && id[0] === 'w') navigator.geolocation.clearWatch(+id.slice(1)); else if (id) try{ await BGL.removeWatcher({id}); }catch(_){} gpsUI(); }
 window.gpsToggle = () => gWatch ? gpsStop() : gpsStart(); window.gpsOn = () => !!gWatch;
@@ -657,7 +679,8 @@ addEventListener('pointerup', () => { fabY = null; });
 fab.querySelector('.fb').onclick = e => { e.stopPropagation(); if (fabSw){ fabSw = false; return; } fab.classList.contains('open') ? fabClose() : fabOpen(); };
 fabBg.onclick = fabClose; addEventListener('keydown', e => { if (e.key === 'Escape' && fab.classList.contains('open')) fabClose(); });
 window.openMenu = () => fabOpen(); window.fabClose = fabClose; window.fabFace = fabFace; window.fabItemsList = () => fabItems(); window.__fabOpen = fabOpen; window.__fabPos = fabPos;
-function socBtns(){ const n = badgeN(), b = fab.querySelector('.fb'); let i = b.querySelector('.bdg');
+window.socBadgeN = () => badgeN();
+function socBtns(){ const n = badgeN(), b = fab.querySelector('.fb'); let i = b.querySelector('.bdg'); if (window.mkBuild) setTimeout(mkBuild, 0);
   if (n && !i){ i = document.createElement('i'); i.className = 'bdg'; b.append(i); } if (i){ if (n) i.textContent = n; else i.remove(); } }
 
 // ---------- small window (leaderboard, public profile, sharing) ----------

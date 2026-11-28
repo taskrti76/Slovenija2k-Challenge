@@ -351,12 +351,50 @@ let job = null;   // running download {id, done, n, stop}
 const OCN = 'dvat-offline', OBK = 'dvat3d_offbytes';
 let OB = +(localStorage.getItem(OBK) || 0) || 0; const saveOB = () => { try{ localStorage.setItem(OBK, String(Math.max(0, Math.round(OB)))); }catch(_){} };
 const sizeOf = async res => +res.headers.get('content-length') || (await res.clone().blob()).size;
-const areaUrls = r => regUrls(r.b, r.z, r.tpl || null);
+// GURS DOF050 orthophoto in saved areas (CC BY 4.0 - may be stored; Esri may not): z8–16, or z8–17 "največ". Read straight out of the
+// one PMTiles file in R2 through the tile worker with a few large range requests (an area's tiles lie close together in the file,
+// ~1–3 requests per MB instead of one per tile), each tile stored under its normal address -> offline the map finds it there.
+const DOFZK = 'dvat3d_dofz', dofZ = () => { try{ const v = localStorage.getItem(DOFZK); return v == null ? 16 : +v; }catch(_){ return 16; } };
+const dofBox = b => { const D = window.DOF_B; if (!D) return null; const r = [Math.max(b[0], D[0]), Math.max(b[1], D[1]), Math.min(b[2], D[2]), Math.min(b[3], D[3])]; return r[0] < r[2] && r[1] < r[3] ? r : null; };
+const dofTiles = (b, zMax) => { const o = [], bb = dofBox(b); if (!bb) return o;
+  for (let z = 8; z <= zMax; z++) for (let x = tX(bb[0],z); x <= tX(bb[2],z); x++) for (let y = tY(bb[3],z); y <= tY(bb[1],z); y++) o.push([z, x, y]); return o; };
+const dofUrls = r => r.dz && window.DOF_TPL ? dofTiles(r.b, r.dz).map(t => dofUrl(...t)) : [];
+const areaUrls = r => regUrls(r.b, r.z, r.tpl || null).concat(dofUrls(r));
+const PMT = {   // the few bits of the PMTiles v3 format needed here (same as tools/tiles-worker/worker.js)
+  dir(b){ let p = 0; const vi = () => { let r = 0, m = 1, c; do { c = b[p++]; r += (c & 127) * m; m *= 128; } while (c & 128); return r; };
+    const n = vi(), E = new Array(n); let id = 0;
+    for (let i = 0; i < n; i++){ id += vi(); E[i] = {id, run: 0, len: 0, off: 0}; }
+    for (let i = 0; i < n; i++) E[i].run = vi(); for (let i = 0; i < n; i++) E[i].len = vi();
+    for (let i = 0; i < n; i++){ const v = vi(); E[i].off = v === 0 && i > 0 ? E[i-1].off + E[i-1].len : v - 1; } return E; },
+  find(E, id){ let lo = 0, hi = E.length - 1; while (lo <= hi){ const m = (lo + hi) >> 1; if (E[m].id < id) lo = m + 1; else if (E[m].id > id) hi = m - 1; else return E[m]; }
+    const e = E[hi]; return !e ? null : e.run === 0 || id - e.id < e.run ? e : null; },
+  id(z, x, y){ let acc = (4 ** z - 1) / 3, d = 0; for (let s = 2 ** (z - 1); s >= 1; s /= 2){ const rx = (x & s) ? 1 : 0, ry = (y & s) ? 1 : 0; d += s * s * ((3 * rx) ^ ry);
+    if (ry === 0){ if (rx === 1){ x = s - 1 - x; y = s - 1 - y; } const t = x; x = y; y = t; } } return acc + d; },
+  async unz(b, c){ return c === 2 ? new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : b; } };
+async function dofFill(r, k){ const T = dofTiles(r.b, r.dz); if (!T.length || !window.DOF_TPL) return;
+  const m = DOF_TPL.match(/^(https:\/\/[^/]+)\/([\w-]+)\//); if (!m) return; const raw = `${m[1]}/${m[2]}.pmtiles`;
+  const get = async (off, len) => { const res = await fetch(raw, {headers: {Range: `bytes=${off}-${off + len - 1}`}}); if (res.status !== 206 && res.status !== 200) throw new Error('HTTP ' + res.status); return new Uint8Array(await res.arrayBuffer()); };
+  const hb = await get(0, 16384), v = new DataView(hb.buffer), u64 = o => v.getUint32(o, true) + v.getUint32(o + 4, true) * 4294967296;
+  const H = {leaf: u64(40), data: u64(56), c: hb[97]}; const root = PMT.dir(await PMT.unz(hb.subarray(u64(8), u64(8) + u64(16)), H.c)), leaves = new Map();
+  job.n += T.length; offProg();
+  const want = []; for (const t of T){ const id = PMT.id(...t); let e = PMT.find(root, id), d = 0;
+    while (e && e.run === 0 && d++ < 3){ const key = e.off; if (!leaves.has(key)) leaves.set(key, PMT.unz(await get(H.leaf + e.off, e.len), H.c).then(PMT.dir)); e = PMT.find(await leaves.get(key), id); }
+    if (e && e.run > 0) want.push({t, off: e.off, len: e.len}); else job.done++; }
+  want.sort((a, b) => a.off - b.off);
+  const runs = []; for (const w of want){ const g = runs[runs.length - 1];   // join tiles closer than 96 KB, at most 6 MB a request
+    if (g && w.off - g.end < 98304 && w.off + w.len - g.off < 6291456){ g.items.push(w); g.end = Math.max(g.end, w.off + w.len); } else runs.push({off: w.off, end: w.off + w.len, items: [w]}); }
+  await Promise.all(Array.from({length: 3}, async () => { while (runs.length && !job.stop){ const g = runs.shift();
+    try{ const b = await get(H.data + g.off, g.end - g.off);
+      for (const w of g.items){ const u = dofUrl(...w.t); if (!(await k.match(u))){ await k.put(u, new Response(b.slice(w.off - g.off, w.off - g.off + w.len), {headers: {'Content-Type': 'image/webp', 'Content-Length': String(w.len)}})); OB += w.len; job.net += w.len; }
+        job.bytes += w.len; job.done++; } }
+    catch(_){ job.fail += g.items.length; job.done += g.items.length; }
+    offProg(); saveOB(); } })); }
 async function regDownload(r, fresh){
   if (job) return; if (!('caches' in window)){ offMsg(LL('Prenos območij ni podprt v tem brskalniku.', 'Area downloads are not supported in this browser.')); return; }
   try{ if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); }catch(_){}   // ask the browser not to clear it when space runs low
   if (!r.tpl) try{ r.tpl = await ofmTiles(); }catch(_){}
-  const urls = areaUrls(r).concat(r.tpl ? [OFM] : []), k = await caches.open(OCN);
+  const urls = regUrls(r.b, r.z, r.tpl || null).concat(r.tpl ? [OFM] : []), k = await caches.open(OCN);   // orthophoto: dofFill below, by ranges
+  if (r.dz == null) r.dz = window.DOF_ON ? dofZ() : 0;
   if (!REG.includes(r)){ r.at = Date.now(); REG.push(r); saveReg(); }
   job = {id: r.id, done: 0, n: urls.length, fail: 0, bytes: 0, net: 0, stop: false}; offRender();
   const q = [...urls];
@@ -370,9 +408,10 @@ async function regDownload(r, fresh){
       if (res) job.bytes += await sizeOf(res); }
     catch(_){ job.fail++; }
     job.done++; if (job.done % 8 === 0){ offProg(); saveOB(); } } }));
+  if (r.dz && !job.stop) try{ await dofFill(r, k); }catch(e){ job.fail += 1; console.warn('dof', e); }
   saveOB();
-  const ok = !job.stop && job.fail < urls.length * .1;
-  Object.assign(r, {n: urls.length - job.fail, bytes: job.bytes, at: Date.now(), ok}); saveReg();
+  const ok = !job.stop && job.fail < job.n * .1;
+  Object.assign(r, {n: job.n - job.fail, bytes: job.bytes, at: Date.now(), ok}); saveReg();
   const shared = job.bytes - job.net > 2e6 ? ' ' + LL(`(${mb(job.bytes - job.net)} je bilo že shranjenega — ni prenešeno znova)`, `(${mb(job.bytes - job.net)} was already saved — not downloaded again)`) : '';
   const msg = job.stop ? LL('Prenos ustavljen — kar je prenešeno, ostane.', 'Download stopped — what was downloaded stays.')
     : ok ? LL(`Shranjeno: ${r.name}.`, `Saved: ${r.name}.`) + shared + ' ' + LL('Brez signala delujejo teren, 3D, plastnice, vode, imena krajev, poti, koče, vrhovi in zadnja vremenska napoved.', 'Offline you have terrain, 3D, contours, water, place names, trails, huts, peaks and the last forecast.')
@@ -416,7 +455,8 @@ async function offRender(){ const M = $x('offMgr'); if (!M) return;
     ${legacy ? `<div class="offr"><div class="on"><b>${LL('Starejša shranjena območja','Older saved areas')}</b><small>${legacy} ${LL('ploščic terena','terrain tiles')}</small></div><button data-a="legacy" title="${LL('Izbriši','Delete')}">🗑</button></div>` : ''}
     <button class="btn" id="offBtn">＋ ${LL('Shrani trenutni pogled','Save the current view')}</button>
     <div class="hint">${LL('ali celo pogorje:','or a whole range:')}</div><div class="chips offpre">${PRESET.map(r => `<button data-r="${r}"${have.has(r) ? ' class="on"' : ''}>${esc2(tr(r))}</button>`).join('')}</div>
-    <div id="offInfo" class="hint"></div>${bar}${offMini()}<div class="hint">${use}${use ? ' · ' : ''}${LL('Satelit in OpenTopoMap se shranita samo, kar si pogledal (pogoji uporabe).','Satellite and OpenTopoMap keep only what you looked at (terms of use).')}</div>`;
+    ${window.DOF_ON ? `<div class="hint">${LL('Ortofoto GURS (0,5 m) v shranjenih območjih:','GURS orthophoto (0.5 m) in saved areas:')}</div><div class="chips offdz">${[[0, LL('brez','none')], [16, LL('osnovno (z16)','standard (z16)')], [17, LL('največ (z17, ~4× več)','maximum (z17, ~4× more)')]].map(([z, t]) => `<button data-dz="${z}"${dofZ() === z ? ' class="on"' : ''}>${t}</button>`).join('')}</div>` : ''}
+    <div id="offInfo" class="hint"></div>${bar}${offMini()}<div class="hint">${use}${use ? ' · ' : ''}${LL('Satelit Esri in OpenTopoMap se shranita samo, kar si pogledal (pogoji uporabe); ortofoto GURS se shrani celo območje.','Esri satellite and OpenTopoMap keep only what you looked at (terms of use); the GURS orthophoto is saved for the whole area.')}</div>`;
   M.querySelectorAll('.offr button').forEach(bt => bt.onclick = () => { const r = REG[+bt.dataset.i], a = bt.dataset.a;
     if (a === 'legacy'){ caches.delete('dvat-region').then(offRender); return; }
     if (a === 'show') regShow(r); else if (a === 'upd') regDownload(r, true);
@@ -424,7 +464,8 @@ async function offRender(){ const M = $x('offMgr'); if (!M) return;
     else if (a === 'del'){ if (bt.dataset.sure){ regDelete(r); } else { bt.dataset.sure = 1; bt.textContent = LL('Res?','Sure?'); setTimeout(() => { if (bt.isConnected){ delete bt.dataset.sure; bt.textContent = '🗑'; } }, 3000); } } });
   const ask = async (r, urls) => { const i = $x('offInfo'); i.textContent = '…'; let miss = urls;   // only what is not saved yet counts
     try{ const k = await caches.open(OCN), m = []; for (const u of urls) if (!(await k.match(u))) m.push(u); miss = m; }catch(_){}
-    i.innerHTML = `${esc2(r.name)}: ~${mb(est(miss))} (${miss.length} ${LL('ploščic','tiles')}${miss.length < urls.length ? `, ${urls.length - miss.length} ${LL('že shranjenih','already saved')}` : ''}). <a id="offGo">${LL('Prenesi','Download')}</a> · <a id="offNo">${LL('prekliči','cancel')}</a>`;
+    r.dz = window.DOF_ON ? dofZ() : 0; const nd = r.dz ? dofTiles(r.b, r.dz).length : 0;
+    i.innerHTML = `${esc2(r.name)}: ~${mb(est(miss))} (${miss.length} ${LL('ploščic','tiles')}${miss.length < urls.length ? `, ${urls.length - miss.length} ${LL('že shranjenih','already saved')}` : ''})${nd ? ` + ${LL('ortofoto do','orthophoto up to')} ~${mb(nd * 8500)} (z${r.dz})` : ''}. <a id="offGo">${LL('Prenesi','Download')}</a> · <a id="offNo">${LL('prekliči','cancel')}</a>`;
     $x('offGo').onclick = () => regDownload(r); $x('offNo').onclick = () => offMsg(''); };
   $x('offBtn').onclick = async () => { if (job) return; const b = viewBox(), c = map.getCenter(); let tpl = null; try{ tpl = await ofmTiles(); }catch(_){}
     const r = {id: Date.now().toString(36), name: LL('Okolica: ', 'Around ') + nearName(c.lat, c.lng), b, z: 14, tpl}; ask(r, regUrls(b, 14, tpl)); };
@@ -433,6 +474,7 @@ async function offRender(){ const M = $x('offMgr'); if (!M) return;
     let tpl = null; try{ tpl = await ofmTiles(); }catch(_){}
     const r = {id: Date.now().toString(36), name: tr(rg), range: rg, b, z: 13, tpl}; ask(r, regUrls(b, 13, tpl)); });
   M.querySelectorAll('.offmini [data-ri]').forEach(g => g.onclick = () => regShow(REG[+g.dataset.ri]));
+  M.querySelectorAll('.offdz button').forEach(bt => bt.onclick = () => { try{ localStorage.setItem(DOFZK, bt.dataset.dz); }catch(_){} offRender(); });
   M.querySelectorAll('.offmini [data-pr]').forEach(g => g.onclick = () => { const b = M.querySelector(`.offpre button[data-r="${g.dataset.pr}"]`); if (b) b.click(); });
   const all2 = $x('offAll'); if (all2) all2.onclick = () => regShowAll();
   if (job) offProg(); }
@@ -486,7 +528,7 @@ const offCss = document.createElement('style'); offCss.textContent = `#offMgr .o
 #setWin .appbtns{display:flex;gap:6px}#setWin .appbtns .btn{flex:1;display:flex!important;align-items:center;justify-content:center;text-align:center;margin:4px 0!important;width:auto!important;min-height:42px;box-sizing:border-box;text-decoration:none}
 #setWin .appbtns .btn[style*="display:none"]{display:none!important}#setWin .apph{font-size:.82em;color:#4a524f;margin:3px 0}
 #offMgr .offleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.8em;color:#4a524f}#offMgr .offleg i{display:inline-block;width:9px;height:9px;border-radius:2px;background:#e3e8e5;margin-right:4px;vertical-align:-1px}
-#offMgr .offpre{margin:4px 0}#offMgr .offpre button.on{background:#e8f1fb;color:#1d2321;border-color:#1976d2}#offMgr a{color:#1565c0;cursor:pointer;text-decoration:underline}`;
+#offMgr .offpre,#offMgr .offdz{margin:4px 0}#offMgr .offdz button.on,#offMgr .offpre button.on{background:#e8f1fb;color:#1d2321;border-color:#1976d2}#offMgr a{color:#1565c0;cursor:pointer;text-decoration:underline}`;
 document.head.append(offCss);
 // MapLibre's own button tooltips in Slovene
 })();

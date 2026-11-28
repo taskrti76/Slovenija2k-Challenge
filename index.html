@@ -494,21 +494,26 @@ const RCOL = Object.fromEntries(RANGES);
 const DEM = {type:"raster-dem", url:"https://tiles.mapterhorn.com/tilejson.json", encoding:"terrarium",
   attribution:'<a href="https://mapterhorn.com/attribution" target="_blank">Mapterhorn</a> (ARSO/GURS LiDAR, CC BY 4.0) · <a href="licence.html" target="_blank">Vsi viri / all sources</a>'};
 
-// ---------- satellite: GURS DOF050 orthophoto (0.5 m, 2023–25) inside Slovenia, Esri World Imagery around it ----------
-// One map source "sat://z/x/y": inside the DOF050 area one request to our tile worker (Cloudflare, edge-cached); a tile with no
-// picture there (404, e.g. Italy inside the box) or an error -> Esri; a border tile (transparent part) gets Esri painted underneath.
-// Its address comes from data/tiles.json ({"dof":"https://…/dof050/{z}/{x}/{y}.webp"}; empty = Esri only) - edit it on GitHub, no rebuild.
-const ESRI=(z,x,y)=>`https://${(x+y)%2&&!window.ESRI_ONE?'services':'server'}.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
-const DOF_B=[13.3717,45.4976,15.6460,46.6551], DOF_MISS=new Set();
+// ---------- satellite: Esri World Imagery (with our ArcGIS key) + GURS DOF050 orthophoto for offline areas ----------
+// One map source "sat://z/x/y". data/tiles.json (read at start, edit on GitHub, no rebuild):
+//   esri_key  ArcGIS Location Platform key (referrer-locked to the site; 2 M free tiles / month, pay-as-you-go off)
+//   dof       our tile worker "https://…/dof050/{z}/{x}/{y}.webp" (GURS DOF050, 0.5 m) - saved offline areas, fallback
+//   online    "esri" (default) or "dof" (DOF050 online inside Slovenia, Esri around it)
+// Esri with the key -> on an error (quota, key expired) Esri without key -> offline / Esri down: DOF050 from a saved area.
+const ESRI0=(z,x,y)=>`https://${(x+y)%2&&!window.ESRI_ONE?'services':'server'}.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+const ESRI=(z,x,y)=>window.ESRI_KEY?`https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}?token=${window.ESRI_KEY}`:ESRI0(z,x,y);
+const DOF_B=[13.3717,45.4976,15.6460,46.6551], DOF_MISS=new Set(); window.DOF_B=DOF_B;
 const lon2x=(lo,z)=>(lo+180)/360*2**z, lat2y=(la,z)=>{ const r=la*Math.PI/180; return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*2**z; };
-window.DOF_CFG=fetch('data/tiles.json').then(r=>r.ok?r.json():{}).catch(()=>({})).then(j=>{ const u=j&&j.dof||'';
-  window.DOF_TPL=/^https:\/\/.+\{z\}.+\{x\}.+\{y\}/.test(u)?u:''; window.DOF_ON=!!window.DOF_TPL;
-  if(window.DOF_ON){ const l=document.createElement('link'); l.rel='preconnect'; l.href=new URL(window.DOF_TPL.replace(/\{.\}/g,'0')).origin; l.crossOrigin=''; document.head.append(l); }
-  return window.DOF_TPL; });
+const preconnect=u=>{ try{ const l=document.createElement('link'); l.rel='preconnect'; l.href=new URL(u).origin; l.crossOrigin=''; document.head.append(l); }catch(_){} };
+window.DOF_CFG=fetch('data/tiles.json').then(r=>r.ok?r.json():{}).catch(()=>({})).then(j=>{ j=j||{}; const u=j.dof||'';
+  window.DOF_TPL=/^https:\/\/.+\{z\}.+\{x\}.+\{y\}/.test(u)?u:''; window.DOF_ON=!!window.DOF_TPL; window.DOF_LIVE=window.DOF_ON&&j.online==='dof';
+  window.ESRI_KEY=/^[\w.-]{20,}$/.test(j.esri_key||'')?j.esri_key:'';
+  preconnect(window.DOF_LIVE?window.DOF_TPL.replace(/\{.\}/g,'0'):ESRI(1,1,1)); return window.DOF_TPL; });
 const inDof=(z,x,y)=>{ if(!window.DOF_ON||z<8||z>18) return false;
   if(x+1<=lon2x(DOF_B[0],z)||x>=lon2x(DOF_B[2],z)||y+1<=lat2y(DOF_B[3],z)||y>=lat2y(DOF_B[1],z)) return false;
   for(let k=z;k>=8;k--) if(DOF_MISS.has(`${k}/${x>>(z-k)}/${y>>(z-k)}`)) return false; return true; };
-window.satUrl=(z,x,y)=>inDof(z,x,y)?window.DOF_TPL.replace('{z}',z).replace('{x}',x).replace('{y}',y):ESRI(z,x,y);   // 360 prefetch uses the same addresses
+window.dofUrl=(z,x,y)=>window.DOF_TPL.replace('{z}',z).replace('{x}',x).replace('{y}',y);
+window.satUrl=(z,x,y)=>window.DOF_LIVE&&inDof(z,x,y)?dofUrl(z,x,y):ESRI(z,x,y);   // 360 prefetch + edge preload use the same addresses
 const getBuf=async(u,sig)=>{ const r=await fetch(u,{signal:sig,mode:'cors'}); if(!r.ok){ const e=new Error('HTTP '+r.status); e.status=r.status; throw e; } return r.arrayBuffer(); };
 const opaqueWebp=b=>{ const v=new Uint8Array(b,0,Math.min(16,b.byteLength)); return v.length>=16&&String.fromCharCode(v[12],v[13],v[14],v[15])==='VP8 '; };   // lossy, no alpha chunk
 async function underlay(dof,z,x,y,sig){ if(opaqueWebp(dof)||typeof OffscreenCanvas==='undefined') return dof;
@@ -516,11 +521,15 @@ async function underlay(dof,z,x,y,sig){ if(opaqueWebp(dof)||typeof OffscreenCanv
   try{ const [a,b]=await Promise.all([createImageBitmap(new Blob([esri])),createImageBitmap(new Blob([dof]))]);
     const c=new OffscreenCanvas(256,256), g=c.getContext('2d'); g.drawImage(a,0,0,256,256); g.drawImage(b,0,0,256,256); a.close(); b.close();
     return await (await c.convertToBlob({type:'image/webp',quality:.85})).arrayBuffer(); }catch(_){ return dof; } }
+const dofTile=async(z,x,y,sig)=>{ try{ return await underlay(await getBuf(dofUrl(z,x,y),sig),z,x,y,sig); }
+  catch(e){ if(sig.aborted) throw e; if(e.status===404) DOF_MISS.add(`${z}/${x}/${y}`); throw e; } };
 maplibregl.addProtocol('sat',async(params,ac)=>{ const [z,x,y]=params.url.slice(6).split('/').map(Number), sig=ac.signal;
   if(window.DOF_ON===undefined) await Promise.race([window.DOF_CFG,new Promise(r=>setTimeout(r,1500))]);
-  if(inDof(z,x,y)){ try{ return {data:await underlay(await getBuf(window.satUrl(z,x,y),sig),z,x,y,sig)}; }
-    catch(e){ if(sig.aborted) throw e; if(e.status===404) DOF_MISS.add(`${z}/${x}/${y}`); } }
-  return {data:await getBuf(ESRI(z,x,y),sig)}; });
+  if(window.DOF_LIVE&&inDof(z,x,y)){ try{ return {data:await dofTile(z,x,y,sig)}; }catch(e){ if(sig.aborted) throw e; } }
+  let err;
+  for(const u of window.ESRI_KEY?[ESRI(z,x,y),ESRI0(z,x,y)]:[ESRI0(z,x,y)]){ try{ return {data:await getBuf(u,sig)}; }catch(e){ if(sig.aborted) throw e; err=e; if(e.status===404) break; } }
+  if(!window.DOF_LIVE&&inDof(z,x,y)){ try{ return {data:await dofTile(z,x,y,sig)}; }catch(e){ if(sig.aborted) throw e; } }   // offline: a saved area
+  throw err||new Error('no tile'); });
 const style = {
   version:8,
   glyphs:"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
@@ -537,13 +546,13 @@ const style = {
       attribution:'<a href="https://hiking.waymarkedtrails.org">Waymarked Trails</a> (CC-BY-SA)'}
   },
   layers:[
-    {id:"bg",type:"background",paint:{"background-color":"#e9e4d8"}},
+    {id:"bg",type:"background",paint:{"background-color":"#d3c9a5"}},
     {id:"relief",type:"color-relief",source:"dem_hs",paint:{
       "color-relief-color":["interpolate",["linear"],["elevation"],
         0,"#7fae6a", 400,"#a9c483", 800,"#d8d89c", 1200,"#e4cf98", 1600,"#d2b07f",
         1900,"#bfa38a", 2200,"#c9c3bb", 2500,"#e6e3df", 2900,"#ffffff"],
       "color-relief-opacity":1}},
-    {id:"sat",type:"raster",source:"sat",layout:{visibility:"none"}},
+    {id:"sat",type:"raster",source:"sat",layout:{visibility:"none"},paint:{"raster-fade-duration":180}},
     {id:"topo",type:"raster",source:"topo",layout:{visibility:"none"}},
     {id:"snowbase",type:"color-relief",source:"dem_hs",layout:{visibility:"none"},paint:{
       "color-relief-color":["interpolate",["linear"],["elevation"],0,"#eef1e6",600,"#e9ecdc",1200,"#e6e1cf",1800,"#ddd8cb",2400,"#d4d2cf",2900,"#cfcfd3"],"color-relief-opacity":1}},
@@ -593,7 +602,7 @@ const map = new maplibregl.Map({ locale:SL_LOCALE, attributionControl:{compact:t
   maxTileCacheSize:LITE_ON?60:IS_IOS?90:IS_PHONE?(navigator.deviceMemory&&navigator.deviceMemory<=4?120:180):500,
   // phones: at most 2 canvas pixels per screen pixel (phones run 2.6–3.5 - up to 3× more pixels to fill on every frame, the
   // difference is not visible on a small screen), less prefetching of coarser tiles, short tile fade (fewer repaints)
-  ...(LITE_ON?{pixelRatio:1, fadeDuration:0, antialias:false}:IS_PHONE||IS_IOS?{pixelRatio:Math.min(devicePixelRatio||1,2), prefetchZoomDelta:2, fadeDuration:120}:{}),
+  ...(LITE_ON?{pixelRatio:1, fadeDuration:0, antialias:false}:IS_PHONE||IS_IOS?{pixelRatio:Math.min(devicePixelRatio||1,2), prefetchZoomDelta:3, fadeDuration:120}:{}),
   hash:true
 });
 map.once('load',()=>setTimeout(window.bootOut,250));   // loading screen off as soon as the map is drawn
@@ -638,7 +647,32 @@ function skirtPatch(){ const t=map.terrain; if(!t||t.__skirt) return; t.__skirt=
   t.getMeshFrameDelta=z=>Math.max(f(z),window.SKIRT_MIN||0); }
 map.on('terrain',()=>setTimeout(()=>{ rttPatch(); skirtPatch(); },0)); map.once('load',()=>{ rttPatch(); skirtPatch(); });
 // second satellite host answers? (two hosts = twice the parallel downloads) - if not, back to the one we know works
-map.once('load',()=>{ fetch(ESRI(3,4,1).replace('/server.','/services.'),{mode:'cors',cache:'no-store'}).then(r=>{ if(!r.ok) throw 0; }).catch(()=>{ window.ESRI_ONE=true; }); });
+map.once('load',()=>{ fetch(ESRI0(3,4,1).replace('/server.','/services.'),{mode:'cors',cache:'no-store'}).then(r=>{ if(!r.ok) throw 0; }).catch(()=>{ window.ESRI_ONE=true; }); });
+// ---------- smooth loading: tiles are in the phone before the map needs them ----------
+// 1) a blurry layer of all Slovenia, once per device (refreshed every 3 weeks): heights z8–11 always, satellite z8–10 (~70 tiles)
+//    the first time the satellite map is on. The map draws a coarser tile while the sharp one loads - now always at hand.
+// 2) when the map stands still: the ring just outside the screen and the next zoom level in the middle, at low priority.
+// Fetched through the service worker, so they land in its tile cache; nothing extra is held in graphics memory.
+const SLO=[13.36,45.41,16.62,46.88], DEMU=(z,x,y)=>`https://tiles.mapterhorn.com/${z}/${x}/${y}.webp`;
+const tilesIn=(b,z)=>{ const o=[], x0=Math.floor(lon2x(b[0],z)), x1=Math.floor(lon2x(b[2],z)), y0=Math.floor(lat2y(b[3],z)), y1=Math.floor(lat2y(b[1],z));
+  for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) o.push([z,x,y]); return o; };
+let warmQ=[], warmN=0; const warmSeen=new Set();
+function warmPump(){ while(warmN<3&&warmQ.length){ const u=warmQ.shift(); if(warmSeen.has(u)) continue; warmSeen.add(u); warmN++;
+  fetch(u,{mode:'cors',priority:'low'}).catch(()=>{}).finally(()=>{ warmN--; warmPump(); }); } }
+const warm=(urls,front)=>{ if(!navigator.onLine||(navigator.connection&&navigator.connection.saveData)) return; warmQ=front?urls.concat(warmQ):warmQ.concat(urls); warmPump(); };
+window.warmLow=async kind=>{ const K='dvat3d_warm_'+kind, now=Date.now(); try{ if(now-(+localStorage.getItem(K)||0)<21*864e5) return; localStorage.setItem(K,String(now)); }catch(_){ return; }
+  if(kind==='sat') await window.DOF_CFG;
+  const L=[]; for(let z=8;z<=(kind==='sat'?10:11);z++) for(const [zz,x,y] of tilesIn(SLO,z)) L.push(kind==='sat'?ESRI(zz,x,y):DEMU(zz,x,y)); warm(L); };
+map.once('idle',()=>setTimeout(()=>{ if(!window.LITE_ON) warmLow('dem'); },2500));
+let edgeT=0; map.on('idle',()=>{ clearTimeout(edgeT); edgeT=setTimeout(()=>{
+  if(window.LITE_ON||document.body.classList.contains('in360')||map.getPitch()>50||map.isMoving()) return;
+  const b=map.getBounds(), w=b.getWest(), e=b.getEast(), s=b.getSouth(), n=b.getNorth(), dx=(e-w)*.35, dy=(n-s)*.35, Z=map.getZoom();
+  const ring=(z,mk)=>{ const inn=new Set(tilesIn([w,s,e,n],z).map(t=>t.join('/'))); return tilesIn([w-dx,s-dy,e+dx,n+dy],z).filter(t=>!inn.has(t.join('/'))).map(t=>mk(...t)); };
+  const mid=(z,mk)=>tilesIn([w+(e-w)/3,s+(n-s)/3,e-(e-w)/3,n-(n-s)/3],z).map(t=>mk(...t));
+  const L=[], sat=map.getLayoutProperty('sat','visibility')==='visible', zs=Math.min(18,Math.round(Z)), zd=Math.max(0,Math.min(14,Math.round(Z)-1));
+  if(sat){ L.push(...ring(zs,window.satUrl).slice(0,30)); if(zs<18) L.push(...mid(zs+1,window.satUrl).slice(0,16)); }
+  L.push(...ring(zd,DEMU).slice(0,24)); if(zd<14) L.push(...mid(zd+1,DEMU).slice(0,12));
+  warmQ=[]; warm(L,true); },400); });
 (function(){ const c=$id('fastChk'); if(!c) return; c.checked=window.FAST_T;
   c.onchange=()=>{ window.FAST_T=c.checked; try{ localStorage.setItem('dvat3d_fastterrain',c.checked?'1':'0'); }catch(_){} window.applyTerrainLOD(); }; })();
 (function(){
@@ -673,6 +707,9 @@ document.querySelectorAll('input[name=base]').forEach(r=>r.addEventListener('cha
   map.setLayoutProperty('sat','visibility',v==='sat'?'visible':'none');
   map.setLayoutProperty('topo','visibility',v==='topo'?'visible':'none');
   map.setLayoutProperty('snowbase','visibility',v==='snow'?'visible':'none');
+  // behind tiles that are still loading: a colour close to the map itself instead of light beige (no bright "holes")
+  map.setPaintProperty('bg','background-color',{sat:'#4b5444',topo:'#e4e0d2',snow:'#dcdcd5'}[v]||'#d3c9a5'); window.BASE=v;
+  if(v==='sat'&&window.warmLow) warmLow('sat');
   // satellite already has shading baked in -> soften hillshade
   map.setPaintProperty('hs','hillshade-exaggeration',v==='sat'?0.25:v==='snow'?0.45:0.55);
   if(window.snowMapOn) window.snowMapOn(v==='snow');
@@ -3225,8 +3262,13 @@ makeMovable('plCard');
 })();
 // pathless grades + easiest lines (tools/offtrail_grade.py -> data/offtrail.json, "Off-trail grades" Action), loaded at run time:
 // the line is routed to and drawn dotted; the grade raises the peak's class (hand fixes in data/tech_overrides.json, "ov", win)
+// grade from ground + steepest part (effective angle "deg": forest −8°, rock +4° …): forest / shrubs never above T4 (steep forest is not
+// alpine); grass, rock, scree, snow above the trees: T3 <35° · T4 <44° · T5 <50° · T6 <60° · rock / snow ≥60° = climbing (UIAA II+, "7").
+// Same rule in tools/offtrail_grade.py.
+const otGrade=(deg,lc)=>lc==='gozd'||lc==='grmovje'?(deg<35?2:deg<45?3:4):deg>=60&&(lc==='skala'||lc==='sneg')?7:deg<35?3:deg<44?4:deg<50?5:6;
+window.otGrade=otGrade;
 if(location.protocol.startsWith('http')) fetch('data/offtrail.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(O=>{ if(!O) return;
-  for(const [id,o] of Object.entries(O)){ const p=byId[id]; if(!p||!o||!o.s) continue; p.ot=o;
+  for(const [id,o] of Object.entries(O)){ const p=byId[id]; if(!p||!o||!o.s) continue; if(o.deg!=null) o.s=otGrade(o.deg,o.lc); p.ot=o;
     const t=p.tech||{x:1}; if(t.ov) continue; const s=t.x?o.s:Math.max(t.s||0,o.s);
     p.tech={...t,s,c:t.x?(s>=4?3:2):Math.max(t.c||0,s>=4?3:2),ot:1}; }
   window.refreshPeaksMap&&refreshPeaksMap(); }).catch(()=>{});
@@ -4004,12 +4046,50 @@ let job = null;   // running download {id, done, n, stop}
 const OCN = 'dvat-offline', OBK = 'dvat3d_offbytes';
 let OB = +(localStorage.getItem(OBK) || 0) || 0; const saveOB = () => { try{ localStorage.setItem(OBK, String(Math.max(0, Math.round(OB)))); }catch(_){} };
 const sizeOf = async res => +res.headers.get('content-length') || (await res.clone().blob()).size;
-const areaUrls = r => regUrls(r.b, r.z, r.tpl || null);
+// GURS DOF050 orthophoto in saved areas (CC BY 4.0 - may be stored; Esri may not): z8–16, or z8–17 "največ". Read straight out of the
+// one PMTiles file in R2 through the tile worker with a few large range requests (an area's tiles lie close together in the file,
+// ~1–3 requests per MB instead of one per tile), each tile stored under its normal address -> offline the map finds it there.
+const DOFZK = 'dvat3d_dofz', dofZ = () => { try{ const v = localStorage.getItem(DOFZK); return v == null ? 16 : +v; }catch(_){ return 16; } };
+const dofBox = b => { const D = window.DOF_B; if (!D) return null; const r = [Math.max(b[0], D[0]), Math.max(b[1], D[1]), Math.min(b[2], D[2]), Math.min(b[3], D[3])]; return r[0] < r[2] && r[1] < r[3] ? r : null; };
+const dofTiles = (b, zMax) => { const o = [], bb = dofBox(b); if (!bb) return o;
+  for (let z = 8; z <= zMax; z++) for (let x = tX(bb[0],z); x <= tX(bb[2],z); x++) for (let y = tY(bb[3],z); y <= tY(bb[1],z); y++) o.push([z, x, y]); return o; };
+const dofUrls = r => r.dz && window.DOF_TPL ? dofTiles(r.b, r.dz).map(t => dofUrl(...t)) : [];
+const areaUrls = r => regUrls(r.b, r.z, r.tpl || null).concat(dofUrls(r));
+const PMT = {   // the few bits of the PMTiles v3 format needed here (same as tools/tiles-worker/worker.js)
+  dir(b){ let p = 0; const vi = () => { let r = 0, m = 1, c; do { c = b[p++]; r += (c & 127) * m; m *= 128; } while (c & 128); return r; };
+    const n = vi(), E = new Array(n); let id = 0;
+    for (let i = 0; i < n; i++){ id += vi(); E[i] = {id, run: 0, len: 0, off: 0}; }
+    for (let i = 0; i < n; i++) E[i].run = vi(); for (let i = 0; i < n; i++) E[i].len = vi();
+    for (let i = 0; i < n; i++){ const v = vi(); E[i].off = v === 0 && i > 0 ? E[i-1].off + E[i-1].len : v - 1; } return E; },
+  find(E, id){ let lo = 0, hi = E.length - 1; while (lo <= hi){ const m = (lo + hi) >> 1; if (E[m].id < id) lo = m + 1; else if (E[m].id > id) hi = m - 1; else return E[m]; }
+    const e = E[hi]; return !e ? null : e.run === 0 || id - e.id < e.run ? e : null; },
+  id(z, x, y){ let acc = (4 ** z - 1) / 3, d = 0; for (let s = 2 ** (z - 1); s >= 1; s /= 2){ const rx = (x & s) ? 1 : 0, ry = (y & s) ? 1 : 0; d += s * s * ((3 * rx) ^ ry);
+    if (ry === 0){ if (rx === 1){ x = s - 1 - x; y = s - 1 - y; } const t = x; x = y; y = t; } } return acc + d; },
+  async unz(b, c){ return c === 2 ? new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : b; } };
+async function dofFill(r, k){ const T = dofTiles(r.b, r.dz); if (!T.length || !window.DOF_TPL) return;
+  const m = DOF_TPL.match(/^(https:\/\/[^/]+)\/([\w-]+)\//); if (!m) return; const raw = `${m[1]}/${m[2]}.pmtiles`;
+  const get = async (off, len) => { const res = await fetch(raw, {headers: {Range: `bytes=${off}-${off + len - 1}`}}); if (res.status !== 206 && res.status !== 200) throw new Error('HTTP ' + res.status); return new Uint8Array(await res.arrayBuffer()); };
+  const hb = await get(0, 16384), v = new DataView(hb.buffer), u64 = o => v.getUint32(o, true) + v.getUint32(o + 4, true) * 4294967296;
+  const H = {leaf: u64(40), data: u64(56), c: hb[97]}; const root = PMT.dir(await PMT.unz(hb.subarray(u64(8), u64(8) + u64(16)), H.c)), leaves = new Map();
+  job.n += T.length; offProg();
+  const want = []; for (const t of T){ const id = PMT.id(...t); let e = PMT.find(root, id), d = 0;
+    while (e && e.run === 0 && d++ < 3){ const key = e.off; if (!leaves.has(key)) leaves.set(key, PMT.unz(await get(H.leaf + e.off, e.len), H.c).then(PMT.dir)); e = PMT.find(await leaves.get(key), id); }
+    if (e && e.run > 0) want.push({t, off: e.off, len: e.len}); else job.done++; }
+  want.sort((a, b) => a.off - b.off);
+  const runs = []; for (const w of want){ const g = runs[runs.length - 1];   // join tiles closer than 96 KB, at most 6 MB a request
+    if (g && w.off - g.end < 98304 && w.off + w.len - g.off < 6291456){ g.items.push(w); g.end = Math.max(g.end, w.off + w.len); } else runs.push({off: w.off, end: w.off + w.len, items: [w]}); }
+  await Promise.all(Array.from({length: 3}, async () => { while (runs.length && !job.stop){ const g = runs.shift();
+    try{ const b = await get(H.data + g.off, g.end - g.off);
+      for (const w of g.items){ const u = dofUrl(...w.t); if (!(await k.match(u))){ await k.put(u, new Response(b.slice(w.off - g.off, w.off - g.off + w.len), {headers: {'Content-Type': 'image/webp', 'Content-Length': String(w.len)}})); OB += w.len; job.net += w.len; }
+        job.bytes += w.len; job.done++; } }
+    catch(_){ job.fail += g.items.length; job.done += g.items.length; }
+    offProg(); saveOB(); } })); }
 async function regDownload(r, fresh){
   if (job) return; if (!('caches' in window)){ offMsg(LL('Prenos območij ni podprt v tem brskalniku.', 'Area downloads are not supported in this browser.')); return; }
   try{ if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); }catch(_){}   // ask the browser not to clear it when space runs low
   if (!r.tpl) try{ r.tpl = await ofmTiles(); }catch(_){}
-  const urls = areaUrls(r).concat(r.tpl ? [OFM] : []), k = await caches.open(OCN);
+  const urls = regUrls(r.b, r.z, r.tpl || null).concat(r.tpl ? [OFM] : []), k = await caches.open(OCN);   // orthophoto: dofFill below, by ranges
+  if (r.dz == null) r.dz = window.DOF_ON ? dofZ() : 0;
   if (!REG.includes(r)){ r.at = Date.now(); REG.push(r); saveReg(); }
   job = {id: r.id, done: 0, n: urls.length, fail: 0, bytes: 0, net: 0, stop: false}; offRender();
   const q = [...urls];
@@ -4023,9 +4103,10 @@ async function regDownload(r, fresh){
       if (res) job.bytes += await sizeOf(res); }
     catch(_){ job.fail++; }
     job.done++; if (job.done % 8 === 0){ offProg(); saveOB(); } } }));
+  if (r.dz && !job.stop) try{ await dofFill(r, k); }catch(e){ job.fail += 1; console.warn('dof', e); }
   saveOB();
-  const ok = !job.stop && job.fail < urls.length * .1;
-  Object.assign(r, {n: urls.length - job.fail, bytes: job.bytes, at: Date.now(), ok}); saveReg();
+  const ok = !job.stop && job.fail < job.n * .1;
+  Object.assign(r, {n: job.n - job.fail, bytes: job.bytes, at: Date.now(), ok}); saveReg();
   const shared = job.bytes - job.net > 2e6 ? ' ' + LL(`(${mb(job.bytes - job.net)} je bilo že shranjenega — ni prenešeno znova)`, `(${mb(job.bytes - job.net)} was already saved — not downloaded again)`) : '';
   const msg = job.stop ? LL('Prenos ustavljen — kar je prenešeno, ostane.', 'Download stopped — what was downloaded stays.')
     : ok ? LL(`Shranjeno: ${r.name}.`, `Saved: ${r.name}.`) + shared + ' ' + LL('Brez signala delujejo teren, 3D, plastnice, vode, imena krajev, poti, koče, vrhovi in zadnja vremenska napoved.', 'Offline you have terrain, 3D, contours, water, place names, trails, huts, peaks and the last forecast.')
@@ -4069,7 +4150,8 @@ async function offRender(){ const M = $x('offMgr'); if (!M) return;
     ${legacy ? `<div class="offr"><div class="on"><b>${LL('Starejša shranjena območja','Older saved areas')}</b><small>${legacy} ${LL('ploščic terena','terrain tiles')}</small></div><button data-a="legacy" title="${LL('Izbriši','Delete')}">🗑</button></div>` : ''}
     <button class="btn" id="offBtn">＋ ${LL('Shrani trenutni pogled','Save the current view')}</button>
     <div class="hint">${LL('ali celo pogorje:','or a whole range:')}</div><div class="chips offpre">${PRESET.map(r => `<button data-r="${r}"${have.has(r) ? ' class="on"' : ''}>${esc2(tr(r))}</button>`).join('')}</div>
-    <div id="offInfo" class="hint"></div>${bar}${offMini()}<div class="hint">${use}${use ? ' · ' : ''}${LL('Satelit in OpenTopoMap se shranita samo, kar si pogledal (pogoji uporabe).','Satellite and OpenTopoMap keep only what you looked at (terms of use).')}</div>`;
+    ${window.DOF_ON ? `<div class="hint">${LL('Ortofoto GURS (0,5 m) v shranjenih območjih:','GURS orthophoto (0.5 m) in saved areas:')}</div><div class="chips offdz">${[[0, LL('brez','none')], [16, LL('osnovno (z16)','standard (z16)')], [17, LL('največ (z17, ~4× več)','maximum (z17, ~4× more)')]].map(([z, t]) => `<button data-dz="${z}"${dofZ() === z ? ' class="on"' : ''}>${t}</button>`).join('')}</div>` : ''}
+    <div id="offInfo" class="hint"></div>${bar}${offMini()}<div class="hint">${use}${use ? ' · ' : ''}${LL('Satelit Esri in OpenTopoMap se shranita samo, kar si pogledal (pogoji uporabe); ortofoto GURS se shrani celo območje.','Esri satellite and OpenTopoMap keep only what you looked at (terms of use); the GURS orthophoto is saved for the whole area.')}</div>`;
   M.querySelectorAll('.offr button').forEach(bt => bt.onclick = () => { const r = REG[+bt.dataset.i], a = bt.dataset.a;
     if (a === 'legacy'){ caches.delete('dvat-region').then(offRender); return; }
     if (a === 'show') regShow(r); else if (a === 'upd') regDownload(r, true);
@@ -4077,7 +4159,8 @@ async function offRender(){ const M = $x('offMgr'); if (!M) return;
     else if (a === 'del'){ if (bt.dataset.sure){ regDelete(r); } else { bt.dataset.sure = 1; bt.textContent = LL('Res?','Sure?'); setTimeout(() => { if (bt.isConnected){ delete bt.dataset.sure; bt.textContent = '🗑'; } }, 3000); } } });
   const ask = async (r, urls) => { const i = $x('offInfo'); i.textContent = '…'; let miss = urls;   // only what is not saved yet counts
     try{ const k = await caches.open(OCN), m = []; for (const u of urls) if (!(await k.match(u))) m.push(u); miss = m; }catch(_){}
-    i.innerHTML = `${esc2(r.name)}: ~${mb(est(miss))} (${miss.length} ${LL('ploščic','tiles')}${miss.length < urls.length ? `, ${urls.length - miss.length} ${LL('že shranjenih','already saved')}` : ''}). <a id="offGo">${LL('Prenesi','Download')}</a> · <a id="offNo">${LL('prekliči','cancel')}</a>`;
+    r.dz = window.DOF_ON ? dofZ() : 0; const nd = r.dz ? dofTiles(r.b, r.dz).length : 0;
+    i.innerHTML = `${esc2(r.name)}: ~${mb(est(miss))} (${miss.length} ${LL('ploščic','tiles')}${miss.length < urls.length ? `, ${urls.length - miss.length} ${LL('že shranjenih','already saved')}` : ''})${nd ? ` + ${LL('ortofoto do','orthophoto up to')} ~${mb(nd * 8500)} (z${r.dz})` : ''}. <a id="offGo">${LL('Prenesi','Download')}</a> · <a id="offNo">${LL('prekliči','cancel')}</a>`;
     $x('offGo').onclick = () => regDownload(r); $x('offNo').onclick = () => offMsg(''); };
   $x('offBtn').onclick = async () => { if (job) return; const b = viewBox(), c = map.getCenter(); let tpl = null; try{ tpl = await ofmTiles(); }catch(_){}
     const r = {id: Date.now().toString(36), name: LL('Okolica: ', 'Around ') + nearName(c.lat, c.lng), b, z: 14, tpl}; ask(r, regUrls(b, 14, tpl)); };
@@ -4086,6 +4169,7 @@ async function offRender(){ const M = $x('offMgr'); if (!M) return;
     let tpl = null; try{ tpl = await ofmTiles(); }catch(_){}
     const r = {id: Date.now().toString(36), name: tr(rg), range: rg, b, z: 13, tpl}; ask(r, regUrls(b, 13, tpl)); });
   M.querySelectorAll('.offmini [data-ri]').forEach(g => g.onclick = () => regShow(REG[+g.dataset.ri]));
+  M.querySelectorAll('.offdz button').forEach(bt => bt.onclick = () => { try{ localStorage.setItem(DOFZK, bt.dataset.dz); }catch(_){} offRender(); });
   M.querySelectorAll('.offmini [data-pr]').forEach(g => g.onclick = () => { const b = M.querySelector(`.offpre button[data-r="${g.dataset.pr}"]`); if (b) b.click(); });
   const all2 = $x('offAll'); if (all2) all2.onclick = () => regShowAll();
   if (job) offProg(); }
@@ -4139,7 +4223,7 @@ const offCss = document.createElement('style'); offCss.textContent = `#offMgr .o
 #setWin .appbtns{display:flex;gap:6px}#setWin .appbtns .btn{flex:1;display:flex!important;align-items:center;justify-content:center;text-align:center;margin:4px 0!important;width:auto!important;min-height:42px;box-sizing:border-box;text-decoration:none}
 #setWin .appbtns .btn[style*="display:none"]{display:none!important}#setWin .apph{font-size:.82em;color:#4a524f;margin:3px 0}
 #offMgr .offleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.8em;color:#4a524f}#offMgr .offleg i{display:inline-block;width:9px;height:9px;border-radius:2px;background:#e3e8e5;margin-right:4px;vertical-align:-1px}
-#offMgr .offpre{margin:4px 0}#offMgr .offpre button.on{background:#e8f1fb;color:#1d2321;border-color:#1976d2}#offMgr a{color:#1565c0;cursor:pointer;text-decoration:underline}`;
+#offMgr .offpre,#offMgr .offdz{margin:4px 0}#offMgr .offdz button.on,#offMgr .offpre button.on{background:#e8f1fb;color:#1d2321;border-color:#1976d2}#offMgr a{color:#1565c0;cursor:pointer;text-decoration:underline}`;
 document.head.append(offCss);
 // MapLibre's own button tooltips in Slovene
 })();
@@ -4756,17 +4840,21 @@ async function wgFill(){ const E = $a('setWg'); if (!E) return;
   const ok = v => v ? `<b style="color:#2E7D4F">${L('dovoljeno','allowed')}</b>` : `<b style="color:#C8102E">${L('ni dovoljeno','not allowed')}</b>`;
   E.innerHTML = `<label class="it" style="cursor:pointer"><div><b>${L('Potrdi vrh na domačem zaslonu','Confirm summits from the home screen')}</b></div><span><input type="checkbox" id="wgOn" ${st.enabled ? 'checked' : ''} ${S ? '' : 'disabled'}></span></label>
     <div class="nb" style="margin:4px 0 8px">${L('Na vrhu tapni markacijo na pripomočku: en GPS odčitek, najbližji vrh se potrdi (do 80 m). Brez signala se shrani in pošlje sam, ko je signal. Lokacijo prebere samo ob tapu.','On the summit tap the blaze on the widget: one GPS fix, the nearest summit is confirmed (within 80 m). Without signal it is saved and sent by itself later. Location is read only when you tap.')}</div>
-    ${S ? '' : `<div class="nb">${L('Za pripomoček se prijavi.','Sign in to use the widget.')}</div>`}
-    ${st.enabled ? `<div class="it"><div>${L('Lokacija med uporabo','Location while in use')}</div><span>${ok(st.location)}</span></div>
-      <div class="it"><div>${L('Obvestila','Notifications')}</div><span>${ok(st.notifications)}</span></div>
+    ${S ? '' : `<div class="nb">${L('Za pripomoček se prijavi (⚙ Nastavitve → Račun) — brez računa stikala ni mogoče vklopiti.','Sign in to use the widget (⚙ Settings → Account) — without an account the switch stays off.')}</div>`}
+    <div class="it"><div>${L('Prijavljen','Signed in')}</div><span>${ok(!!S)}</span></div>
+    <div class="it"><div>${L('Natančna lokacija med uporabo','Precise location while in use')}</div><span>${ok(st.location)}</span></div>
+    ${st.location ? '' : `<div class="nb">${L('Nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija: »Dovoli samo med uporabo« in vklopi »Uporabi natančno lokacijo«. Samo približna lokacija tu šteje kot »ni dovoljeno«.','Phone settings → apps → 2000-čaki → permissions → location: "Allow only while using" and turn on "Use precise location". Approximate only counts as "not allowed" here.')} <a id="wgSet" style="text-decoration:underline;cursor:pointer">${L('Odpri nastavitve','Open settings')}</a></div>`}
+    ${gpsWhy ? `<div class="it"><div>${L('Zadnja napaka GPS','Last GPS error')}</div><span><b>${gpsWhy === 'off' ? L('lokacija izklopljena','location off') : L('ni dovoljenja','no permission')}</b></span></div>` : ''}
+    ${st.enabled ? `<div class="it"><div>${L('Obvestila','Notifications')}</div><span>${ok(st.notifications)}</span></div>
       <div class="it"><div>${L('Čakajo na signal','Waiting for signal')}</div><span><b>${st.pending || 0}</b></span></div>
       <div class="it"><div>${L('Na domačem zaslonu','On the home screen')}</div><span><b>${st.placed || 0}</b></span></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="sb pri" id="wgPin">${L('Dodaj na domači zaslon','Add to home screen')}</button><button class="sb" id="wgPinS">${L('Mali (2×1)','Small (2×1)')}</button></div>` : ''}`;
   const on = $a('wgOn'); if (on) on.onchange = async () => { on.disabled = true;
     try{ if (on.checked){ const k = await rpc('widget_key_create', {device: 'Android'}, true); await WGP.enable({key: k, url: SB, apikey: KEY, lang: window.LANG === 'en' ? 'en' : 'sl'}); toast(L('Pripomoček je vklopljen.','Widget on.')); }
       else { const r = await WGP.disable(); if (r && r.key) rpc('widget_key_revoke', {k: r.key}, true).catch(() => {}); } }
-    catch(e){ toastErr(L('Ni šlo: ','Failed: ') + (e.message || e)); }
+    catch(e){ toastErr(L('Pripomočka ni bilo mogoče vklopiti: ','Could not switch the widget on: ') + (e.message || e) + (S ? '' : ' — ' + L('prijavi se','sign in'))); on.checked = false; }
     wgFill(); };
+  const ws = $a('wgSet'); if (ws) ws.onclick = () => { try{ BGL.openSettings(); }catch(_){} };
   const pin = small => WGP.pin({small}).then(r => { if (!r || !r.ok) toast(L('Dolgo pritisni prazen del domačega zaslona → Pripomočki → 2000-čaki.','Long-press an empty spot on the home screen → Widgets → 2000-čaki.')); }).catch(() => {});
   const p1 = $a('wgPin'), p2 = $a('wgPinS'); if (p1) p1.onclick = () => pin(false); if (p2) p2.onclick = () => pin(true); }
 window.onSettingsOpen = () => { if (IN_APP) wgFill(); };
@@ -4784,11 +4872,29 @@ async function gpsStart(){ if (gWatch) return;
   try{ await LNO.requestPermissions(); }catch(_){}   // Android 13+: needed for the notification while tracking
   try{ gWatch = await BGL.addWatcher({backgroundTitle: L('Spremljam vrhove', 'Watching for summits'), backgroundMessage: L('Ko prideš na vrh, ga potrdim z GPS.', 'When you reach a summit it is confirmed by GPS.'),
       requestPermissions: true, stale: false, distanceFilter: 10}, (loc, err) => {
-      if (err){ if (err.code === 'NOT_AUTHORIZED'){ gpsStop(); toastErr(L('Dovoli lokacijo in vklopi »Natančna lokacija« (nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija).', 'Allow location and turn on "Precise location" (phone settings → apps → 2000-čaki → permissions → location).')); try{ BGL.openSettings(); }catch(_){} } return; }
+      if (err){ if (err.code === 'NOT_AUTHORIZED'){ gpsStop(); gpsRefused(err); } return; }
       if (loc) gpsFix(loc); });
     put(GTK, 1); toast(L('📍 Spremljam vrhove — na vrhu se potrdi sam.', '📍 Watching for summits — confirmed automatically on top.')); }
   catch(e){ gWatch = null; toastErr(L('GPS ni na voljo: ', 'GPS not available: ') + (e.message || e)); }
   gpsUI(); }
+// the app's GPS plugin said no. It says no for three different things (plugin source): the phone's location switch is off,
+// the permission was refused, or only "approximate" location is allowed (Samsung's default) - say which one, and if the page's own
+// location still works (it often does with approximate + precise mixed up), watch with that while the app is open.
+let gpsWhy = '';
+function gpsRefused(err){ const m = String(err && err.message || '');
+  gpsWhy = /disabled/i.test(m) ? 'off' : 'perm';
+  if (gpsWhy === 'off'){ toastErr(L('Lokacija na telefonu je izklopljena: povleci vrstico z vrha zaslona navzdol in tapni »Lokacija«.', 'Location is switched off on the phone: swipe down from the top of the screen and tap "Location".')); return; }
+  if (!navigator.geolocation){ gpsAsk(); return; }
+  navigator.geolocation.getCurrentPosition(pos => { const c = pos.coords;
+      if (c.accuracy > 500){ gpsAsk(); return; }   // approximate only: cannot confirm a summit with it
+      gWatch = 'w' + navigator.geolocation.watchPosition(p => { const q = p.coords; gpsFix({latitude: q.latitude, longitude: q.longitude, accuracy: q.accuracy, altitude: q.altitude, time: p.timestamp}); },
+        () => {}, {enableHighAccuracy: true, maximumAge: 5000, timeout: 30000});
+      gpsFix({latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, altitude: c.altitude, time: pos.timestamp}); put(GTK, 1); gpsUI();
+      toast(L('📍 Spremljam vrhove, dokler je aplikacija odprta (GPS v ozadju ni dovoljen — glej ⚙ Nastavitve → Pripomoček).', '📍 Watching for summits while the app is open (background GPS not allowed — see ⚙ Settings → Widget).')); },
+    () => gpsAsk(), {enableHighAccuracy: true, timeout: 20000, maximumAge: 0}); }
+function gpsAsk(){ toastErr(L('Aplikacija ima le približno lokacijo ali je nima: nastavitve telefona → aplikacije → 2000-čaki → dovoljenja → lokacija → »Dovoli samo med uporabo« in vklopi »Uporabi natančno lokacijo«. Odpiram nastavitve …', 'The app has only approximate location or none: phone settings → apps → 2000-čaki → permissions → location → "Allow only while using" and turn on "Use precise location". Opening settings …'));
+  setTimeout(() => { try{ BGL.openSettings(); }catch(_){} }, 2500); }
+window.gpsWhy = () => gpsWhy;
 async function gpsStop(){ const id = gWatch; gWatch = null; gAcc = null; put(GTK, 0); gpsConfirm.t = 0;
   if (typeof id === 'string' && id[0] === 'w') navigator.geolocation.clearWatch(+id.slice(1)); else if (id) try{ await BGL.removeWatcher({id}); }catch(_){} gpsUI(); }
 window.gpsToggle = () => gWatch ? gpsStop() : gpsStart(); window.gpsOn = () => !!gWatch;
@@ -5205,7 +5311,8 @@ addEventListener('pointerup', () => { fabY = null; });
 fab.querySelector('.fb').onclick = e => { e.stopPropagation(); if (fabSw){ fabSw = false; return; } fab.classList.contains('open') ? fabClose() : fabOpen(); };
 fabBg.onclick = fabClose; addEventListener('keydown', e => { if (e.key === 'Escape' && fab.classList.contains('open')) fabClose(); });
 window.openMenu = () => fabOpen(); window.fabClose = fabClose; window.fabFace = fabFace; window.fabItemsList = () => fabItems(); window.__fabOpen = fabOpen; window.__fabPos = fabPos;
-function socBtns(){ const n = badgeN(), b = fab.querySelector('.fb'); let i = b.querySelector('.bdg');
+window.socBadgeN = () => badgeN();
+function socBtns(){ const n = badgeN(), b = fab.querySelector('.fb'); let i = b.querySelector('.bdg'); if (window.mkBuild) setTimeout(mkBuild, 0);
   if (n && !i){ i = document.createElement('i'); i.className = 'bdg'; b.append(i); } if (i){ if (n) i.textContent = n; else i.remove(); } }
 
 // ---------- small window (leaderboard, public profile, sharing) ----------
@@ -6753,6 +6860,7 @@ ${PH}{
   html.mk #mkdock button .lb{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   html.mk #mkdock button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
   html.mk #mkdock button .bdg{position:absolute;top:4px;right:calc(50% - 20px)}
+  html.mk #fab .fb .bdg{display:none!important}
   html.mk #mkdock .cnt{font:700 18px ${CD};color:var(--mkcnt);line-height:22px}
   html.mk #mkdock .gap{flex:0 0 70px}
   html.mk #fab:not(.open) .fb .fi{display:none!important}
@@ -6814,13 +6922,15 @@ dock.innerHTML = '<div class="trk"></div><div class="dots"></div>'; B.append(doc
 const trk = dock.querySelector('.trk'), dots = dock.querySelector('.dots');
 let PG = 0, PAGES = [], sig = '';
 const items = () => window.fabItemsList ? fabItemsList() : [];
+window.mkBuild = () => { sig = ''; build(); };
 function build(){ const it = items(), first = ['◧', '🗓', '👤'], rest = it.filter(x => !first.includes(x[0]));
   const s2 = it.map(x => x[0] + x[1] + (x[3] || '')).join('|'); if (s2 === sig) return; sig = s2;
   const P1 = [['peaks'], ...first.map(k => it.find(x => x[0] === k) || [k])];
   PAGES = [P1]; for (let i = 0; i < rest.length; i += 4) PAGES.push(rest.slice(i, i + 4));
   const btn = x => { if (!x) return '<span class="ph"></span>';
     if (x[0] === 'peaks') return `<button data-k="peaks"><span class="cnt" id="mkcnt">0/0</span>${L('Vrhovi','Peaks')}</button>`;
-    return `<button data-k="${x[0]}">${(window.V2I && V2I[x[0]]) || IC[x[0]] || x[0]}<span class="lb">${SHORT[x[0]] || x[1]}</span>${x[3] ? `<i class="bdg">${x[3]}</i>` : ''}</button>`; };
+    const bd = x[3] || (x[0] === '👤' && window.socBadgeN && socBadgeN()) || '';   // friend requests / invites: on "Jaz", not on the blaze (it looked like a GPS alert)
+    return `<button data-k="${x[0]}">${(window.V2I && V2I[x[0]]) || IC[x[0]] || x[0]}<span class="lb">${SHORT[x[0]] || x[1]}</span>${bd ? `<i class="bdg">${bd}</i>` : ''}</button>`; };
   trk.innerHTML = PAGES.map(p => `<div class="pg">${btn(p[0])}${btn(p[1])}<span class="gap"></span>${btn(p[2])}${btn(p[3])}</div>`).join('');
   dots.innerHTML = PAGES.map((_, i) => `<i class="${i === PG ? 'on' : ''}"></i>`).join(''); if (PG >= PAGES.length) PG = 0; go(PG, true); up(); }
 function go(i, inst){ setTimeout(() => window.mkCentre && mkCentre(), inst ? 0 : 320); PG = (i + PAGES.length) % PAGES.length; trk.style.transition = inst ? 'none' : ''; trk.style.transform = matchMedia('(max-height:500px) and (pointer:coarse) and (orientation:landscape)').matches ? `translateY(${-PG * 100}%)` : `translateX(${-PG * 100}%)`;
@@ -6874,7 +6984,11 @@ window.ICONS = {"⚙": "<svg class=\"lucide lucide-settings\" xmlns=\"http://www
 (() => {
   const keys = Object.keys(window.ICONS).sort((a, b) => b.length - a.length);
   const RE = new RegExp('(' + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')️?', 'g');
-  const SKIP = /^(SCRIPT|STYLE|TEXTAREA|OPTION|TITLE|INPUT|SELECT|svg|text|tspan|CODE)$/i, TINT = {'🥇': '#c9a227', '🥈': '#9aa4ab', '🥉': '#b0703c', '⭐': '#e0a800'};
+  const SKIP = /^(SCRIPT|STYLE|TEXTAREA|OPTION|TITLE|INPUT|SELECT|svg|text|tspan|CODE)$/i, TINT = {'🥇': '#c9a227', '🥈': '#9aa4ab', '🥉': '#b0703c', '⭐': '#e0a800',
+    // weather + warnings + places in colour (sun yellow, rain blue, snow ice-blue, storm violet …); everything else follows the text
+    '☀': '#e8a400', '🌅': '#e07a1f', '🌇': '#e07a1f', '☁': '#8a939a', '⛅': '#b08a2e', '🌦': '#2f78c4', '🌧': '#2f6fc0', '🌨': '#4ea3df',
+    '❄': '#4ea3df', '⛈': '#7b4fb8', '💨': '#7d878d', '🌫': '#98a0a6', '💧': '#2f80d1', '🌡': '#d9483b', '⚠': '#d97706', '⛔': '#c8102e',
+    '🏠': '#8e5a2b', '🛏': '#8e5a2b', '⛺': '#2e7d4f', '🔒': '#8a939a', '🏆': '#c9a227', '🏅': '#c9a227'};
   const icon = e => { const i = document.createElement('i'); i.className = 'ic'; i.setAttribute('aria-hidden', 'true'); if (TINT[e]) i.style.color = TINT[e];
     i.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${window.ICONS[e]}</svg>`; return i; };
   const swap = n => { const t = n.nodeValue; RE.lastIndex = 0; if (!t || !RE.test(t)) return; const p = n.parentNode; if (!p || SKIP.test(p.nodeName) || (p.closest && p.closest('.noic,svg'))) return;

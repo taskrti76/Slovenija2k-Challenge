@@ -1,9 +1,11 @@
 // dvatisocaki-tiles: plain z/x/y map tiles out of one PMTiles file in Cloudflare R2 (binding TILES).
 //   GET /<name>/<z>/<x>/<y>.webp  ->  tile from <name>.pmtiles   (404 = no picture there, the site then uses Esri)
+//   GET /<name>.pmtiles + Range   ->  raw bytes (≤ 8 MB a request) - saved offline areas read many tiles per request
 // Self-contained (no npm): paste into the Cloudflare dashboard or deploy with wrangler. Tiles are cached at the edge (Cache API)
 // and in browsers for 30 days; a new version of the file gets a new name (dof050b.pmtiles …), so nothing stale is ever served.
 const TTL = 30 * 86400, MISS_TTL = 86400;
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS', 'Access-Control-Max-Age': '86400' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS', 'Access-Control-Allow-Headers': 'Range',
+  'Access-Control-Expose-Headers': 'Content-Range, Content-Length', 'Access-Control-Max-Age': '86400' };
 const HEAD = new Map(), DIRS = new Map(), DMAX = 96;           // per isolate: header + root directory, recent leaf directories
 
 async function range(env, key, offset, length){
@@ -46,7 +48,13 @@ export default {
   async fetch(req, env, ctx){
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('', { status: 405, headers: CORS });
-    const u = new URL(req.url), m = u.pathname.match(/^\/([\w-]+)\/(\d+)\/(\d+)\/(\d+)\.(webp|png|jpg)$/);
+    const u = new URL(req.url), raw = u.pathname.match(/^\/([\w-]+\.pmtiles)$/);
+    if (raw){ const r = (req.headers.get('Range') || '').match(/^bytes=(\d+)-(\d+)$/);
+      if (!r || +r[2] < +r[1] || +r[2] - +r[1] >= 8388608) return new Response('Range: bytes=a-b, at most 8 MB', { status: 416, headers: CORS });
+      const o = await env.TILES.get(raw[1], { range: { offset: +r[1], length: +r[2] - +r[1] + 1 } });
+      if (!o) return new Response('no ' + raw[1], { status: 404, headers: CORS });
+      return new Response(o.body, { status: 206, headers: { ...CORS, 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${r[1]}-${Math.min(+r[2], o.size - 1)}/${o.size}`, 'Cache-Control': 'no-store' } }); }
+    const m = u.pathname.match(/^\/([\w-]+)\/(\d+)\/(\d+)\/(\d+)\.(webp|png|jpg)$/);
     if (!m) return new Response('dvatisocaki tiles: /<name>/<z>/<x>/<y>.webp', { status: 404, headers: CORS });
     const cache = caches.default, ck = new Request(u.origin + u.pathname), hit = await cache.match(ck); if (hit) return hit;
     const [, name, z, x, y] = m; let res;

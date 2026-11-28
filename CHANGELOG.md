@@ -2,6 +2,26 @@
 
 Tags: `web-vX.Y` = GitHub Pages site. Future app builds get `app-vX.Y` (see docs/PLATFORMS.md).
 
+## web-v1.04 — 2026-11-20
+- Satellite online = Esri World Imagery with our ArcGIS Location Platform key (data/tiles.json "esri_key", referrer-locked,
+  2 M free tiles / month, pay-as-you-go off; **key created 2026-11-20, renew within a year**). Key fails (quota / expired) -> Esri
+  without key -> offline: GURS DOF050 from a saved area. "online": "dof" in tiles.json switches DOF050 back on online.
+- Offline areas: GURS DOF050 orthophoto saved with the area (z16 standard, z17 "največ", or none - chips in the offline manager),
+  read from the PMTiles file by range requests (a few requests per area instead of one per tile). Worker: new raw route
+  GET /<name>.pmtiles + Range (≤ 8 MB) - **re-paste tools/tiles-worker/worker.js in Cloudflare**.
+- Smoother loading: map background matches the base map (no bright holes while tiles load); a blurry Slovenia layer is fetched once
+  per device (heights z8–11, satellite z8–10, refreshed every 3 weeks); when the map stands still, the ring around the screen and the
+  next zoom level in the middle are preloaded at low priority; phones prefetch coarser tiles 3 levels up (was 2); satellite fade 180 ms.
+  Esri with key and without share one cache entry.
+- Pathless grades from ground + steepness: forest / shrubs at most T4; grass, rock, scree, snow: T3 <35° · T4 <44° · T5 <50° ·
+  T6 <60° · rock / snow ≥60° = climbing (UIAA II+). Applied at load (src/trails.js otGrade) and in tools/offtrail_grade.py.
+  Goličica (Prisank) T5 -> T6; hand fixes still win.
+- GPS in the app: says which of "location switched off" / "no or only approximate permission" it is; with approximate +
+  page location working it watches while the app is open; settings open only when a setting must change. ⚙ Nastavitve →
+  Pripomoček shows signed in, precise location, notifications, last GPS error, with a button to the phone settings.
+- Friend-request / invite count moved from the markacija to "Jaz" (looked like a GPS alert).
+- Weather and warning icons in colour (sun yellow, rain blue, snow ice-blue, storm violet, warning orange, huts brown …).
+
 ## web-v1.03 — 2026-11-19
 - Satellite base: inside Slovenia the GURS DOF050 orthophoto (0.5 m, 2023–25, CC BY 4.0) from our own tile worker
   (tools/tiles-worker: one PMTiles file in Cloudflare R2, edge-cached, 30-day browser cache); Esri around it and wherever DOF050

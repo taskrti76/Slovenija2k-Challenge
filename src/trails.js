@@ -1640,8 +1640,13 @@ makeMovable('plCard');
 })();
 // pathless grades + easiest lines (tools/offtrail_grade.py -> data/offtrail.json, "Off-trail grades" Action), loaded at run time:
 // the line is routed to and drawn dotted; the grade raises the peak's class (hand fixes in data/tech_overrides.json, "ov", win)
+// grade from ground + steepest part (effective angle "deg": forest −8°, rock +4° …): forest / shrubs never above T4 (steep forest is not
+// alpine); grass, rock, scree, snow above the trees: T3 <35° · T4 <44° · T5 <50° · T6 <60° · rock / snow ≥60° = climbing (UIAA II+, "7").
+// Same rule in tools/offtrail_grade.py.
+const otGrade=(deg,lc)=>lc==='gozd'||lc==='grmovje'?(deg<35?2:deg<45?3:4):deg>=60&&(lc==='skala'||lc==='sneg')?7:deg<35?3:deg<44?4:deg<50?5:6;
+window.otGrade=otGrade;
 if(location.protocol.startsWith('http')) fetch('data/offtrail.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(O=>{ if(!O) return;
-  for(const [id,o] of Object.entries(O)){ const p=byId[id]; if(!p||!o||!o.s) continue; p.ot=o;
+  for(const [id,o] of Object.entries(O)){ const p=byId[id]; if(!p||!o||!o.s) continue; if(o.deg!=null) o.s=otGrade(o.deg,o.lc); p.ot=o;
     const t=p.tech||{x:1}; if(t.ov) continue; const s=t.x?o.s:Math.max(t.s||0,o.s);
     p.tech={...t,s,c:t.x?(s>=4?3:2):Math.max(t.c||0,s>=4?3:2),ot:1}; }
   window.refreshPeaksMap&&refreshPeaksMap(); }).catch(()=>{});

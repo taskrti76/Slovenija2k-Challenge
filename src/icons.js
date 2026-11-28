@@ -5,7 +5,11 @@ window.ICONS = {"⚙": "<svg class=\"lucide lucide-settings\" xmlns=\"http://www
 (() => {
   const keys = Object.keys(window.ICONS).sort((a, b) => b.length - a.length);
   const RE = new RegExp('(' + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')️?', 'g');
-  const SKIP = /^(SCRIPT|STYLE|TEXTAREA|OPTION|TITLE|INPUT|SELECT|svg|text|tspan|CODE)$/i, TINT = {'🥇': '#c9a227', '🥈': '#9aa4ab', '🥉': '#b0703c', '⭐': '#e0a800'};
+  const SKIP = /^(SCRIPT|STYLE|TEXTAREA|OPTION|TITLE|INPUT|SELECT|svg|text|tspan|CODE)$/i, TINT = {'🥇': '#c9a227', '🥈': '#9aa4ab', '🥉': '#b0703c', '⭐': '#e0a800',
+    // weather + warnings + places in colour (sun yellow, rain blue, snow ice-blue, storm violet …); everything else follows the text
+    '☀': '#e8a400', '🌅': '#e07a1f', '🌇': '#e07a1f', '☁': '#8a939a', '⛅': '#b08a2e', '🌦': '#2f78c4', '🌧': '#2f6fc0', '🌨': '#4ea3df',
+    '❄': '#4ea3df', '⛈': '#7b4fb8', '💨': '#7d878d', '🌫': '#98a0a6', '💧': '#2f80d1', '🌡': '#d9483b', '⚠': '#d97706', '⛔': '#c8102e',
+    '🏠': '#8e5a2b', '🛏': '#8e5a2b', '⛺': '#2e7d4f', '🔒': '#8a939a', '🏆': '#c9a227', '🏅': '#c9a227'};
   const icon = e => { const i = document.createElement('i'); i.className = 'ic'; i.setAttribute('aria-hidden', 'true'); if (TINT[e]) i.style.color = TINT[e];
     i.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${window.ICONS[e]}</svg>`; return i; };
   const swap = n => { const t = n.nodeValue; RE.lastIndex = 0; if (!t || !RE.test(t)) return; const p = n.parentNode; if (!p || SKIP.test(p.nodeName) || (p.closest && p.closest('.noic,svg'))) return;

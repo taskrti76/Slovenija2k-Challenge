@@ -1,1 +1,6 @@
-{"dof": "https://dvatisocaki-tiles.jankokot60dr.workers.dev/dof050/{z}/{x}/{y}.webp"}
+{
+  "online": "esri",
+  "esri_key": "AAPTaefYcyybUeMwXWG-guWflsQ..pOWdfYiLlfyOnyclMxbq-EQJ2OunDLC8Ga3plbF-otwk1pVSwg4NTuAQYTx-kTKvfLmddDBV_6DspBbTROQqGUUbXMAcT28g_2qog3j8uqcC2Tc-8vii-R8znEJAjZ1UeyUeLYqhoYRSjXWibXyx25SwJZMaO6u4acrVNiPOO1O6Hjd6sYw2_4xekwzq31T2-sCrG8D1PHUhteD8yuQ2dPCniMbV825PKFv5EfFGVIER5tQrvPJnyA..AT1_36DvSCIc",
+  "esri_key_note": "ArcGIS Location Platform key dvatisocaki-web, referrer-locked to taskrti76.github.io, created 2026-11-20 - renew before it expires (max 1 year)",
+  "dof": "https://dvatisocaki-tiles.jankokot60dr.workers.dev/dof050/{z}/{x}/{y}.webp"
+}
