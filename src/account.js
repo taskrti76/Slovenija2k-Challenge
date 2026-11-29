@@ -809,7 +809,7 @@ body.socdot #lbBtn::after{content:'';width:8px;height:8px;border-radius:50%;back
 #lbPage .gav{width:34px;height:34px;border-radius:10px;background:#e8efe9;display:inline-flex;align-items:center;justify-content:center;font-size:1.15em;flex:none}#lbPage .gav.big{width:52px;height:52px;font-size:1.6em}
 #lbPage .lr.lgrp{grid-template-columns:34px 0 1fr auto}#lbPage .own{font-weight:600;color:#8a6d00;background:#fff4cc;border-radius:6px;padding:0 5px;font-size:.75em}
 #lbPage .pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px 10px;margin:4px 0 8px}#lbPage .pick label{display:flex;gap:6px;align-items:center;padding:3px 0;cursor:pointer}#lbPage .pick small{color:#5b6461}
-#lbPage .plan{display:flex;gap:12px;padding:10px 4px;border-bottom:1px solid #eef1ef}#lbPage .plan.past{opacity:.6}
+#lbPage .plan{display:flex;gap:12px;padding:10px 4px;border-bottom:1px solid #eef1ef}#lbPage .plan.past{opacity:.6}#lbPage .plan .sb.on{background:#2e7d4f!important;border-color:#2e7d4f!important;color:#fff!important}#lbPage .plan .ped{display:block;color:#7a8280;font-size:.78em;margin-top:2px}
 #lbPage .pdt{width:52px;flex:none;text-align:center;background:#fff4f0;border:1px solid #f3d3c8;border-radius:10px;padding:5px 0;align-self:flex-start}#lbPage .pdt b{display:block;font-size:1.05em}#lbPage .pdt small{color:#5b6461;font-size:.78em}
 #lbPage .pb{flex:1;min-width:0}#lbPage .pb>small{display:block;color:#5b6461}#lbPage .pb a{color:#1565c0;cursor:pointer}#lbPage .pn{font-size:.9em;margin:4px 0;white-space:pre-wrap}
 #lbPage .pg{display:flex;align-items:center;gap:2px;margin-top:5px}#lbPage .pg small{color:#5b6461;margin-left:4px}#lbPage .pg .lav{border:2px solid #fff;margin-right:-6px}
@@ -1003,37 +1003,50 @@ async function grList(){ SO.re = grList; const B = $a('lbBody');
     const inv = [...B.querySelectorAll('.pick input:checked')].map(i => i.value); let id = null;
     busy(go, async () => { id = await rpc('group_create', {gname: n, invite: inv}, true); toast(L('Skupina ustvarjena.', 'Group created.')); }, () => grView(id)); }; }
 
+// a plan into the phone's / computer's calendar: an all-day .ics event (title, group, note, peaks, link to the site)
+function icsPlan(x, gname){ const d = x.plan_on.replace(/-/g, ''), d2 = new Date(x.plan_on + 'T12:00'); d2.setDate(d2.getDate() + 1);
+  const e = v => String(v || '').replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n'), pk = x.peak_ids.map(i => byId[i]).filter(Boolean).map(p => p.name).join(', ');
+  const t = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Slovenski 2000-caki//SL', 'BEGIN:VEVENT', `UID:${x.id}@dvatisocaki`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
+    `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${d2.toISOString().slice(0, 10).replace(/-/g, '')}`, `SUMMARY:${e(x.title)}`,
+    `DESCRIPTION:${e([gname, x.note, pk, x.km ? (+x.km).toFixed(1) + ' km' : '', location.origin + location.pathname].filter(Boolean).join('\n'))}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], {type: 'text/calendar'})); a.download = (x.title || 'nacrt').replace(/[^\w\-]+/g, '_').slice(0, 40) + '.ics';
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
 // one group: plans, ranking, peaks of the group, invite, settings
 async function grView(gid){ SO.re = () => grView(gid); const B = $a('lbBody');
   let G, F; try{ [G, F] = await Promise.all([rpc('group_detail', {gid}, true), loadFriends()]); }catch(e){ toastErr(errText(e)); return grList(); }
   if (!G){ toastErr(L('Nisi (več) član te skupine.', 'You are not (any more) a member of this group.')); return grList(); }
-  const own = G.role === 'owner', today0 = today(), MY = window.MYR ? MYR.get() : [];
+  const own = G.role === 'owner', today0 = today(), MY = window.MYR ? MYR.get() : [], NOW = window.planNow ? planNow() : null;
+  G.v2 = G.plans.every(x => Array.isArray(x.maybe));   // supabase/11_plans.sql is in: maybe + edit
   const byU = {}; G.ascents.forEach(([u, p, d]) => { (byU[u] = byU[u] || []).push(p); });
   const R = ranked(G.members.map(m => ({u: m.username, nm: m.display_name, c: m.counts || {}, m})));
   const BP = boardPeaks(), cnt = {}; G.ascents.forEach(([u, p]) => { (cnt[p] = cnt[p] || new Set()).add(u); });
   const done = BP.filter(p => cnt[p.id]).length, none = BP.filter(p => !cnt[p.id]), N = G.members.length;
   const invitable = F.filter(f => f.state === 'friend' && !G.members.some(m => m.username === f.username) && !G.invited.includes(f.username));
   const nm = u => { const m = G.members.find(x => x.username === u); return (m && (m.display_name || m.username)) || u; };
-  const plan = x => { const past = x.plan_on && x.plan_on < today0, me = x.going.includes(S.username), dt = x.plan_on ? new Date(x.plan_on + 'T12:00') : null;
+  const plan = x => { const past = x.plan_on && x.plan_on < today0, me = x.going.includes(S.username), may = (x.maybe || []).includes(S.username), dt = x.plan_on ? new Date(x.plan_on + 'T12:00') : null, mine = x.by === S.username || own;
     return `<div class="plan${past ? ' past' : ''}" data-p="${esc(x.id)}"><div class="pdt">${dt ? `<b>${dt.getDate()}. ${dt.getMonth() + 1}.</b><small>${dt.toLocaleDateString(window.LANG === 'en' ? 'en-GB' : 'sl-SI', {weekday: 'short'})}</small>` : '<b>?</b><small>' + L('brez datuma','no date') + '</small>'}</div>
       <div class="pb"><b>${esc(x.title)}</b><small>@${esc(x.by || '?')}${x.km ? ' · ' + (+x.km).toFixed(1) + ' km' : ''}${x.peak_ids.length ? ' · ' + x.peak_ids.filter(id => byId[id]).slice(0, 4).map(id => `<a data-pk="${esc(id)}">${esc(byId[id].name)}</a>`).join(', ') : ''}</small>
       ${x.note ? `<div class="pn">${esc(x.note)}</div>` : ''}
-      <div class="pg">${x.going.length ? x.going.map(u => av(u, nm(u), 22)).join('') + ` <small>${x.going.length} ${L('gre','going')}</small>` : `<small>${L('še nihče ne gre','nobody going yet')}</small>`}</div>
-      <div class="sbr">${past ? '' : `<button class="sb${me ? '' : ' pri'}" data-a="go">${me ? L('Ne grem','Not going') : '✓ ' + L('Grem','I\'m going')}</button>`}
+      <div class="pg">${x.going.length ? x.going.map(u => av(u, nm(u), 22)).join('') + ` <small>${x.going.length} ${L('gre','going')}</small>` : `<small>${L('še nihče ne gre','nobody going yet')}</small>`}
+        ${(x.maybe || []).length ? ` <small style="margin-left:8px">${L('morda','maybe')}: ${x.maybe.map(u => esc(nm(u))).join(', ')}</small>` : ''}</div>
+      ${x.edited_at ? `<small class="ped">${L('spremenjeno','edited')} ${esc(fmtD(x.edited_at.slice(0, 10)))}</small>` : ''}
+      <div class="sbr">${past ? '' : `<button class="sb${me ? ' on' : ' pri'}" data-a="yes">${me ? '✓ ' + L('Grem','Going') : L('Grem','I\'m going')}</button>${G.v2 ? `<button class="sb${may ? ' on' : ''}" data-a="maybe">? ${L('Morda','Maybe')}</button>` : ''}${me || may ? `<button class="sb" data-a="no">${L('Ne grem','Not going')}</button>` : ''}`}
         ${x.has_line ? `<button class="sb" data-a="map">🗺 ${L('Na karti','On the map')}</button>` : x.peak_ids.length ? `<button class="sb" data-a="pk">🗺 ${L('Vrh','Peak')}</button>` : ''}
-        ${x.by === S.username || own ? `<button class="sb" data-a="del" title="${L('Izbriši','Delete')}">🗑</button>` : ''}</div></div></div>`; };
+        ${x.plan_on && !past ? `<button class="sb" data-a="ics" title="${L('Dodaj v koledar','Add to calendar')}">📅</button>` : ''}
+        ${mine && !past ? `<button class="sb" data-a="edit" title="${L('Uredi','Edit')}">✎</button>` : ''}
+        ${mine ? `<button class="sb" data-a="del" title="${L('Izbriši','Delete')}">🗑</button>` : ''}</div></div></div>`; };
   const P = G.plans.filter(x => !x.plan_on || x.plan_on >= today0), Past = G.plans.filter(x => x.plan_on && x.plan_on < today0).reverse();
   B.innerHTML = `<div class="pf"><button class="back" id="lbBack">‹ ${L('Skupine','Groups')}</button>
     <div class="pfh"><span class="gav big">⛰</span><div><b>${esc(G.name)}</b><div style="color:#5b6461">${nMem(N)} · ${L('od','since')} ${esc(fmtD(G.created_at.slice(0, 10)))}</div></div></div>
     <h4 class="sh">📅 ${L('Načrti','Plans')}</h4>
     ${P.map(plan).join('') || `<div class="ah2">${L('Ni načrtov. Dodaj turo, da drugi vidijo, kam greš.','No plans. Add a tour so the others see where you are going.')}</div>`}
-    <details class="newp"><summary>＋ ${L('Nov načrt','New plan')}</summary>
+    <details class="newp" id="plForm"><summary id="plSum">＋ ${L('Nov načrt','New plan')}</summary>
       <input id="plT" class="inp" maxlength="120" placeholder="${L('naslov (npr. Triglav čez Plemenice)','title (e.g. Triglav via Plemenice)')}">
-      <div class="two"><input id="plD" class="inp" type="date" min="${today0}"><select id="plR" class="inp"><option value="">${L('— brez narisane poti —','— no drawn route —')}</option>${MY.map((r, i) => `<option value="${i}">${esc(r.name)}</option>`).join('')}</select></div>
+      <div class="two"><input id="plD" class="inp" type="date" min="${today0}"><select id="plR" class="inp"><option value="">${L('— brez poti —','— no route —')}</option>${NOW ? `<option value="now">🗓 ${L('trenutni načrt','current trip')}: ${esc(NOW.name)}</option>` : ''}${MY.map((r, i) => `<option value="${i}">✎ ${esc(r.name)}</option>`).join('')}</select></div>
       <input id="plP" class="inp" list="plPL" placeholder="${L('ali vrh (začni tipkati)','or a peak (start typing)')}"><datalist id="plPL">${PEAKS.filter(p => p.lat != null).map(p => `<option value="${esc(p.name)} (${Math.round(p.elev)} m)">`).join('')}</datalist>
       <textarea id="plN" class="inp" maxlength="1000" rows="2" placeholder="${L('opomba: zbor, prevoz, oprema …','note: meeting point, transport, gear …')}"></textarea>
       <div class="ah2">${L('Narisano pot narišeš v ✎ Riši; v načrt se shrani njena kopija.','Draw routes in ✎ Draw; the plan keeps a copy.')}</div>
-      <button class="sb pri" id="plGo">${L('Dodaj načrt','Add plan')}</button></details>
+      <div class="sbr"><button class="sb pri" id="plGo">${L('Dodaj načrt','Add plan')}</button><button class="sb" id="plCx" style="display:none">${L('Prekliči','Cancel')}</button></div></details>
     <h4 class="sh">🏆 ${L('Lestvica skupine','Group leaderboard')}</h4>
     ${R.map(x => urow(x.u, x.nm, x.rk, x.c, (x.m.role === 'owner' ? L('lastnik','owner') : '') + (!x.m.friend && x.u !== S.username ? (x.m.role === 'owner' ? ' · ' : '') + L('ni prijatelj','not a friend') : ''),
       own && x.u !== S.username ? `<button class="kick" data-k="${esc(x.u)}" title="${L('Odstrani iz skupine','Remove from group')}">×</button>` : '')).join('')}
@@ -1055,17 +1068,31 @@ async function grView(gid){ SO.re = () => grView(gid); const B = $a('lbBody');
   B.querySelectorAll('[data-pk]').forEach(a => a.onclick = () => { lbClose(); openPeak(a.dataset.pk, true); });
   B.querySelectorAll('.pk[data-id]').forEach(d => d.onclick = () => { lbClose(); openPeak(d.dataset.id, true); });
   B.querySelectorAll('.plan button').forEach(b => b.onclick = async () => { const id = b.closest('.plan').dataset.p, x = G.plans.find(q => q.id === id), a = b.dataset.a;
-    if (a === 'go') busy(b, () => rpc('plan_go', {pid: id, going: !x.going.includes(S.username)}, true), again);
+    if (a === 'yes' || a === 'maybe' || a === 'no'){ const st = a === 'yes' && x.going.includes(S.username) ? 'no' : a === 'maybe' && (x.maybe || []).includes(S.username) ? 'no' : a;
+      busy(b, () => G.v2 ? rpc('plan_answer', {pid: id, state: st}, true) : rpc('plan_go', {pid: id, going: st === 'yes'}, true), again); }
+    else if (a === 'edit') plEdit(x);
+    else if (a === 'ics') icsPlan(x, G.name);
     else if (a === 'del'){ if (confirmTwice(b)) busy(b, () => rpc('plan_delete', {pid: id}, true), again); }
     else if (a === 'pk'){ lbClose(); openPeak(x.peak_ids.find(i => byId[i]), true); }
     else if (a === 'map') busy(b, async () => { const j = await rpc('plan_line', {pid: id}, true); lbClose();
       await showLine({name: j.title, who: '@' + (j.username || '?'), sub: j.plan_on ? fmtD(j.plan_on) : '', coords: decodeLine(j.line), km: j.km}); }); });
-  $a('plGo').onclick = () => { const i = $a('plR').value, r = i !== '' ? MY[+i] : null, pv = $a('plP').value.trim();
+  // ✎ edit: the same form, filled in; the stored route stays unless another one is picked
+  let EDIT = null;
+  const plEdit = x => { if (!G.v2){ toastErr(L('Urejanje načrtov še ni vklopljeno (supabase/11_plans.sql).', 'Editing plans is not switched on yet (supabase/11_plans.sql).')); return; }
+    EDIT = x; const f = $a('plForm'); f.open = true; $a('plSum').textContent = '✎ ' + L('Uredi načrt','Edit plan');
+    $a('plT').value = x.title || ''; $a('plD').value = x.plan_on || ''; $a('plN').value = x.note || '';
+    const pk = x.peak_ids.map(i => byId[i]).find(Boolean); $a('plP').value = pk ? `${pk.name} (${Math.round(pk.elev)} m)` : '';
+    const sel = $a('plR'); if (x.has_line && !sel.querySelector('option[value="keep"]')) sel.insertAdjacentHTML('afterbegin', `<option value="keep">${L('— obdrži sedanjo pot —','— keep the current route —')}</option>`);
+    sel.value = x.has_line ? 'keep' : ''; $a('plGo').textContent = L('Shrani spremembe','Save changes'); $a('plCx').style.display = '';
+    f.scrollIntoView({block: 'center', behavior: 'smooth'}); };
+  $a('plCx').onclick = again;
+  $a('plGo').onclick = () => { const i = $a('plR').value, keep = i === 'keep', r = i === 'now' ? NOW : i !== '' && !keep ? MY[+i] : null, pv = $a('plP').value.trim();
     const pk = pv ? PEAKS.find(p => `${p.name} (${Math.round(p.elev)} m)` === pv) || PEAKS.find(p => p.name.toLowerCase() === pv.toLowerCase()) : null;
     if (pv && !pk){ toastErr(L('Vrha ni na seznamu – izberi ga s seznama.', 'Peak not found - pick it from the list.')); return; }
     const title = $a('plT').value.trim() || (r && r.name) || (pk && pk.name); if (!title){ $a('plT').focus(); return; }
     const c = r && r.coords && r.coords.length > 1 ? r.coords : null, ids = [...new Set([].concat(pk ? [pk.id] : [], c ? routePeaks(c) : []))].slice(0, 50);
-    busy($a('plGo'), () => rpc('plan_add', {gid, title, plan_on: $a('plD').value || null, note: $a('plN').value.trim() || null, peak_ids: ids, line: c ? encodeLine(c) : null, km: c ? +lineKm(c).toFixed(2) : null}, true), again); };
+    const arg = {title, plan_on: $a('plD').value || null, note: $a('plN').value.trim() || null, peak_ids: keep ? [...new Set(ids.concat(EDIT.peak_ids))].slice(0, 50) : ids, line: c ? encodeLine(c) : null, km: c ? +lineKm(c).toFixed(2) : null};
+    busy($a('plGo'), () => EDIT ? rpc('plan_update', Object.assign({pid: EDIT.id, keep_line: keep}, arg), true) : rpc('plan_add', Object.assign({gid}, arg), true), again); };
   $a('grMap').onclick = () => { lbClose(); ringsShow(`${G.name}: ${done} / ${BP.length}`, Object.fromEntries(Object.entries(cnt).map(([p, s]) => [p, {n: s.size, of: N}]))); };
   const inv = $a('grInv'); if (inv) inv.onclick = () => { const u = [...B.querySelectorAll('.pick input:checked')].map(i => i.value); if (!u.length) return;
     busy(inv, async () => { const n = await rpc('group_invite', {gid, unames: u}, true); toast(L(`Poslanih povabil: ${n}`, `Invitations sent: ${n}`)); }, again); };

@@ -2,6 +2,15 @@
 
 Tags: `web-vX.Y` = GitHub Pages site. Future app builds get `app-vX.Y` (see docs/PLATFORMS.md).
 
+## web-v1.06 — 2026-11-29
+- Computer (Markacija): the left column no longer flashes when the peak list / map panel opens or switches - only the highlight
+  changes; the blaze logo and the count are drawn with the column (they dropped out for a moment).
+- Phone trip plan: after "Izračunaj turo" the sheet goes to half height (the trip on the map above it) and the title row with
+  ▾ (hide) and × stays at the top while the sheet scrolls - it used to scroll out of reach on a long trip.
+- Group plans (**run supabase/11_plans.sql once**): ✎ edit a plan (author or group owner; keep the route or pick another),
+  "? Morda" next to "Grem" (shown as "morda: …"), "spremenjeno" date, 📅 add to calendar (.ics), and the current »Po točkah« trip
+  can be attached to a plan (besides drawn routes). Without 11_plans.sql the page works as before (no edit / maybe).
+
 ## web-v1.05 — 2026-11-29
 - Markacija on the computer (same layout): the blaze as the rail logo with the count under it, peak list ticks drawn as blazes
   (grey ring = not yet, red with a white middle = climbed), mountain ranges as black bands, the progress bar as one dot per peak,

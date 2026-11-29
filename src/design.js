@@ -183,12 +183,17 @@ const rail = document.createElement('nav'); rail.id = 'v2rail'; rail.setAttribut
 let railSig = '';
 function railRender(){ const items0 = window.fabItemsList ? fabItemsList().filter(x => x[0] !== '◧' && x[0] !== '❓') : [];
   const items = [...items0].sort((a, b) => (a[0] === '👤' && b[0] === '🗓') ? 1 : (a[0] === '🗓' && b[0] === '👤') ? -1 : 0);   // PC: Načrt above Moj profil
-  const sig = items.map(x => x[1] + (x[3] || '')).join('|') + (B.classList.contains('lclosed') ? 0 : 1) + ($('drawer').classList.contains('open') ? 1 : 0);
-  if (sig === railSig) return; railSig = sig;
   const dOpen = $('drawer').classList.contains('open'), lOpen = !B.classList.contains('lclosed');
+  // only the open / closed state changed: switch the highlight in place. Rebuilding the whole column (as before v1.06) made it
+  // flash empty for a frame and dropped the Markacija logo + count until they were put back
+  const sig = items.map(x => x[1] + (x[3] || '')).join('|') + '|' + (window.RAIL_LOGO || '').length;
+  if (sig === railSig){ const p = rail.querySelector('.rl[data-k="peaks"]'), l = rail.querySelector('.rl[data-k="layers"]');
+    if (p) p.classList.toggle('on', dOpen); if (l) l.classList.toggle('on', lOpen); return; }
+  railSig = sig;
   const it = (ic, t, on, k, badge, e) => `<button class="rl${on ? ' on' : ''}" data-k="${k}"${e ? ` data-e="${e}"` : ''} title="${t}">${ic}<span>${t}</span>${badge ? `<i class="bdg">${badge}</i>` : ''}</button>`;
-  rail.innerHTML = `<span class="logo">${ICON.peaks}</span>` + it(ICON.peaks, L('Vrhovi','Peaks'), dOpen, 'peaks') + it(I('◧'), L('Karta','Map'), lOpen, 'layers')
+  rail.innerHTML = (window.RAIL_LOGO || `<span class="logo">${ICON.peaks}</span>`) + it(ICON.peaks, L('Vrhovi','Peaks'), dOpen, 'peaks') + it(I('◧'), L('Karta','Map'), lOpen, 'layers')
     + items.map((x, i) => it(I(x[0]) || x[0], x[1], false, 'i' + i, x[3], x[0])).join('') + '<span class="sp"></span>' + it(I('❓'), L('Vodič','Guide'), false, 'guide');
+  if (window.railAfter) railAfter();
   rail.querySelectorAll('.rl').forEach(b => b.onclick = () => { const k = b.dataset.k, dr = $('drawer');
     if (k === 'peaks'){ const o = !dr.classList.contains('open'); dr.classList.toggle('open', o); if (o) B.classList.add('lclosed'); }
     else if (k === 'layers'){ const o = B.classList.contains('lclosed'); B.classList.toggle('lclosed', !o); if (o) dr.classList.remove('open'); try{ localStorage.setItem('dvat3d_lclosed', o ? '0' : '1'); }catch(_){} }

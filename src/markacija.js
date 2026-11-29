@@ -221,13 +221,14 @@ if (fb){
   window.mkCentre = centre; addEventListener('resize', () => setTimeout(centre, 80)); new ResizeObserver(() => centre()).observe(dock); setTimeout(centre, 300); setInterval(centre, 2000); }
 // rail (computer): the blaze as the logo, the count under it; peak list: one dot per main-list peak, climbed ones red
 const BLAZE = '<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="#C8102E" stroke="#141414" stroke-width="2"/><circle cx="22" cy="22" r="8" fill="#fff"/></svg>';
-const rail = () => { const lg = document.querySelector('#v2rail .logo'); if (!lg || lg.dataset.mk) return; lg.dataset.mk = 1; lg.innerHTML = BLAZE;
+window.RAIL_LOGO = `<span class="logo" data-mk="1">${BLAZE}</span><span id="mkrc"></span>`;   // design.js draws it with the column
+const rail = () => { const lg = document.querySelector('#v2rail .logo'); if (!lg) return; if (!lg.dataset.mk){ lg.dataset.mk = 1; lg.innerHTML = BLAZE; }
   if (!$('mkrc')){ const c = document.createElement('span'); c.id = 'mkrc'; lg.after(c); } up(); };
 const vc = $('vcount3'), up = () => { const m = (vc && vc.textContent || '').match(/(\d+)\s*\/\s*(\d+)/), c = $('mkcnt'); if (m && c) c.textContent = `${m[1]}/${m[2]}`;
   const r = $('mkrc'); if (m && r) r.textContent = `${m[1]}/${m[2]}`;
   const bar = document.querySelector('.pmain .bar'); if (m && bar && +m[2] <= 120){ let d = $('mkdots83'); if (!d){ d = document.createElement('div'); d.id = 'mkdots83'; bar.after(d); }
     const a = +m[1], b = +m[2]; if (d.childElementCount !== b || d.dataset.a !== String(a)){ d.dataset.a = a; d.innerHTML = Array.from({length: b}, (_, i) => `<i${i < a ? ' class="on"' : ''}></i>`).join(''); d.title = `${a} / ${b}`; } } };
-rail(); setInterval(rail, 2000);
+window.railAfter = () => up(); rail(); setInterval(rail, 2000);
 if (vc) new MutationObserver(up).observe(vc, {childList: true, characterData: true, subtree: true});
 build(); setInterval(build, 3000); setInterval(() => { if (!$('mkdots') && PAGES.length) go(PG, true); }, 1000);   // the menu button's face can be redrawn
 window.mkDockPage = go;   // the guide shows the pages

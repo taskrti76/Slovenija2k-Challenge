@@ -1202,7 +1202,9 @@ makeMovable('dcard'); makeMovable('rcard'); makeMovable('dprof','.ps');
 const sheetCss=document.createElement('style'); sheetCss.textContent=`.card .shh{display:none;width:44px;height:5px;border-radius:3px;background:var(--line);margin:-4px auto 6px;cursor:grab;position:relative}
 .card .shh::before{content:'';position:absolute;left:-60px;right:-60px;top:-14px;bottom:-12px}
 @media (max-width:700px),(max-height:500px) and (pointer:coarse){.card.sheet .shh{display:block}.card.sheet .shh,.card.sheet .rh{touch-action:none;user-select:none;-webkit-user-select:none}
-  .card.sheet.s-half,.card.sheet.s-full{height:100vh;box-sizing:border-box;overflow-y:auto}}
+  .card.sheet.s-half,.card.sheet.s-full{height:100vh;box-sizing:border-box;overflow-y:auto}
+  /* v1.06: the title row with ▾ (hide) and × stays at the top while the sheet scrolls - a long trip pushed it out of reach */
+  .card.sheet .rh{position:sticky;top:-10px;z-index:3;background:var(--solid,var(--panel,#fff));margin:0 -12px;padding:10px 12px 6px}}
 .card.sheet .rh b.pln{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card.s-peek .sL,.card.s-peek .sO,.card.s-half .sO{display:none!important}
 #sheetPill{display:none;position:fixed;z-index:8;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));align-items:center;gap:8px;height:44px;padding:0 6px 0 14px;border-radius:22px;border:2px solid #141414;background:var(--solid,#fff);color:var(--ink,#141414);font:600 13.5px Inter,system-ui,sans-serif;box-shadow:0 4px 14px rgba(16,24,32,.18);cursor:pointer;white-space:nowrap;max-width:calc(100vw - 32px)}
@@ -1480,6 +1482,8 @@ function plIndex(){ const L=[], seen=new Set(), add=(label,o)=>{ if(seen.has(lab
   return L; }
 let PLI=null;
 const nearNamed=(la,lo)=>{ let b=null,bd=400; for(const [,o] of (PLI||(PLI=plIndex()))){ const d=hav(la,lo,o.lat,o.lon); if(d<bd){ bd=d; b=o; } } return b; };
+// the trip from »Po točkah« for a group plan (account.js): its route and a name
+window.planNow=()=>PLR&&PLR.coords&&PLR.coords.length>1?{name:PL.stops.length?PL.stops[0].name+' → '+PL.stops[PL.stops.length-1].name:'Načrt',coords:PLR.coords}:null;
 window.planAdd=o=>{ if(!o) return; PL.stops.push({name:o.name,lat:+o.lat.toFixed(6),lon:+o.lon.toFixed(6),k:o.k||'pt'}); PL.stops=PL.stops.slice(0,12); PLR=null; plSave(); planOpen(); plDraw(); };
 window.planAddPeak=id=>{ const p=byId[id]; if(p) planAdd({name:p.name.split(' (')[0],lat:p.lat,lon:p.lon,k:'peak'}); };
 window.planOpen=()=>{ pmSet('plan'); if(window.DRAW_ON) stopDraw(); plHid=false; plCard.classList.add('on'); document.body.classList.remove('menu'); if(popup) popup.remove(); PLS.apply(); plRender(); plPillUpd(); window.searchPh&&searchPh(LP('Dodaj točko: vrh, koča, kraj','Add a stop: peak, hut, place')); };
@@ -1592,6 +1596,8 @@ async function planCompute(){ const S=PL.stops, O=PL.opt, go=plCard.querySelecto
       sac:Math.max(0,...P.sac.slice(d.a,d.b+1)),fer:P.tk.slice(d.a,d.b+1).includes('f'),stops:sIdx.map((si,k)=>[si,S[ord[k]].name]).filter(([si])=>si>d.a&&si<=d.b).map(x=>x[1]),
       from:d.a===0?S[ord[0]].name:(days[days.indexOf(d)-1].sleep||{}).name||''}); }
     PLR={P,days,ord,warn,coords,sIdx}; PLSEL=-1; plDraw(); plRender(); plPillUpd();
+    // phone: the trip shows on the map above a half-height sheet (it grew to the whole screen, ▾ out of reach)
+    if(!DESK()){ try{ document.activeElement&&document.activeElement.blur&&document.activeElement.blur(); }catch(_){} PLS.set('half',false); plCard.scrollTop=0; }
     const B=new maplibregl.LngLatBounds(); P.pts.forEach(p=>B.extend(p)); map.fitBounds(B,{padding:plPad(),duration:900}); }
   catch(e){ console.error(e); const o=plCard.querySelector('#plOut'); if(o) o.innerHTML=`<div class="warn">${esc(e.message||e)}</div>`; }
   finally { const b=plCard.querySelector('#plGo'); if(b){ b.disabled=PL.stops.length<2; b.textContent=LP('Izračunaj turo','Plan the trip'); } } }
