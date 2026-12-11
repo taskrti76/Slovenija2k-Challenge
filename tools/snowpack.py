@@ -377,7 +377,7 @@ def analysis(pts, cur, PV, obs):
         for st in cur[i]:
             ds = depth_cm(st)
             if ds > 5:   # scale the pack (keeps its layering / density)
-                k = max(0.0, min(8.0, dn / d if d > 1 else (ds + inc) / ds)); st['m'] *= k; st['l'] *= k
+                k = max(0.0, min(8.0, dn / d if d > 20 else (ds + dn - d) / ds)); st['m'] *= k; st['l'] *= k   # thin flat pack: add the change, don't multiply slopes by a big ratio
                 if st['m'] < 0.1: st.update(new_state())
             else:        # (almost) no snow in the model but the station has some: put the missing snow there as settled new snow
                 t = ds * dn / d if d > 1 else ds + inc

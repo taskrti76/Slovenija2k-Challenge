@@ -92,7 +92,7 @@ function buildLabels(){
     const major = q.rank!=null || q.is_sub==='no'; if (!major && d>5000) continue;
     const el = Math.atan2(topH(q)-S.eye, d);
     const div=document.createElement('div'); div.className='pl'+(q.rank&&q.rank<=25?' big':'');
-    div.innerHTML=`${q.name}<small>${Math.round(q.elev)} m · ${d<10000?(d/1000).toFixed(1):Math.round(d/1000)} km</small>`;
+    div.innerHTML=`${String(q.name).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}<small>${Math.round(q.elev)} m · ${d<10000?(d/1000).toFixed(1):Math.round(d/1000)} km</small>`;
     div.style.display='none'; div.onclick=()=>window.enter360(q.id); LBL.append(div);
     LB.push({q,az,el,d,div,vis:true,w:Math.max(q.name.length*7.2,70)+8,pri:(q.rank||400)+d/2000}); }
   LB.sort((a,b)=>a.pri-b.pri);

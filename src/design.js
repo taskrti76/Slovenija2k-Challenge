@@ -138,7 +138,8 @@ window.v2PeakBox = (box, p, o) => {
   const btn = (ic, t, fn, pri) => { const b = document.createElement('button'); b.className = pri ? 'pri' : ''; b.innerHTML = ic + `<span>${t}</span>`; b.onclick = fn; a.append(b); };
   btn(ICON.route, L('Poti','Routes'), o.rb.onclick, true); btn(ICON.pano, '360°', o.vb.onclick); a.lastChild.classList.add('p360');   // p360: the guide's 360 step points at it
   if (plan) btn(I('🗓'), L('V načrt','Plan'), plan.onclick);
-  if (camN) btn(ICON.cam, `${L('Kamere','Webcams')} · ${camN}`, () => { const c = box.querySelector('.v2cams'), md = box.querySelector('.v2more'); if (md) md.open = true; if (c) c.scrollIntoView({block: 'nearest', behavior: 'smooth'}); });
+  if (camN) btn(ICON.cam, L('Kamere','Webcams'), () => { const c = box.querySelector('.v2cams'), md = box.querySelector('.v2more'); if (md) md.open = true; if (c) c.scrollIntoView({block: 'nearest', behavior: 'smooth'}); });
+  if (camN){ const cb = a.lastChild; cb.title = `${L('Kamere','Webcams')}: ${camN}`; cb.insertAdjacentHTML('beforeend', `<i class="v2cnt">${camN}</i>`); }   // count as a bubble: "Kamere · 3" was cut to "Kamere …" on phones
   box.append(a);
   // photos (Wikimedia Commons, like the peak of the week): a strip of thumbnails, tap = big view with credit
   if (window.peakPics && p.lat != null){ const ps = document.createElement('div'); ps.className = 'v2pics'; ps.dataset.pk = p.id; box.append(ps);
@@ -263,7 +264,7 @@ document.querySelectorAll('.panel .grp label input[type=checkbox]').forEach(c =>
 // ---------- floating windows step aside: never under the search bar (computer) or Markacija's bar (phone: above it upright,
 // left of it sideways). Planner, routes, drawing, sharing. ----------
 { const CARDS = ['plCard', 'rcard', 'dcard', 'shCard'], shown = e => e && e.offsetWidth > 0 && getComputedStyle(e).display !== 'none';
-  const setP = (c, p, v) => { c.style.setProperty(p, v, 'important'); c.dataset.dg = ((c.dataset.dg || '') + ' ' + p).trim(); };
+  const setP = (c, p, v) => { c.style.setProperty(p, v, 'important'); const L = (c.dataset.dg || '').split(' '); if (!L.includes(p)) c.dataset.dg = (L.join(' ') + ' ' + p).trim(); };
   const clr = c => { for (const p of (c.dataset.dg || '').split(' ').filter(Boolean)) c.style.removeProperty(p); delete c.dataset.dg; };
   // phone keyboard open over a window's text field: the bars step away and the window gets the whole space above the keyboard
   const kb = () => { const a = document.activeElement, on = !!(PH() && a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea') && a.closest('#plCard,#rcard,#dcard,#shCard,.card'));
@@ -276,7 +277,8 @@ document.querySelectorAll('.panel .grp label input[type=checkbox]').forEach(c =>
       if (PH()){ let bot = null, rt = null;
         if (dr && dr.width > dr.height) bot = Math.round(H - dr.top + 8); else if (dr) rt = Math.round(W - dr.left + 8);
         const sig = bot + '|' + rt + '|' + (sr ? Math.round(sr.bottom) : '') + '|' + (c.dataset.st || '');
-        if (c.dataset.dgs === sig && c.style.getPropertyValue('max-height')) continue;   // (the card's own code may have cleared our styles) clr(c); c.dataset.dgs = sig;
+        if (c.dataset.dgs === sig && c.style.getPropertyValue('max-height')) continue;   // (the card's own code may have cleared our styles)
+        clr(c); c.dataset.dgs = sig;
         if (K){ setP(c, 'top', 'calc(8px + env(safe-area-inset-top))'); setP(c, 'bottom', 'auto'); setP(c, 'left', '8px'); setP(c, 'right', '8px'); setP(c, 'border-radius', '20px'); setP(c, 'max-height', (H - 16) + 'px'); continue; }
         if (bot != null){ setP(c, 'bottom', bot + 'px'); setP(c, 'left', '8px'); setP(c, 'right', '8px'); setP(c, 'border-radius', '20px'); }
         if (rt != null) setP(c, 'right', rt + 'px');
@@ -365,6 +367,7 @@ html.v2 .v2ok{font-size:12px;font-weight:600;color:#1F5E3A;background:#E7F2EB;bo
 html.v2 .v2s{font-size:13.5px;color:var(--mute);margin-top:3px}html.v2 .v2s2{font-size:12.5px;color:var(--mute)}
 html.v2 .v2h .wish{float:none!important;margin:0!important;width:36px;height:36px}
 html.v2 .v2act{display:flex;gap:6px;margin:12px 0 4px}
+html.v2 .v2act button{position:relative}html.v2 .v2act .v2cnt{position:absolute;top:4px;right:6px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#C8102E;color:#fff;font:700 11px/18px Inter,system-ui,sans-serif;font-style:normal;text-align:center}
 .v2p .v2pics{display:flex;gap:6px;overflow-x:auto;margin:8px 0 2px;padding-bottom:2px;align-items:flex-end;scrollbar-width:none}.v2p .v2pics::-webkit-scrollbar{display:none}.v2p .v2pics button{flex:none;position:relative;padding:0;border:0;border-radius:8px;overflow:hidden;cursor:zoom-in;background:#0002;height:68px}.v2p .v2pics .pa{position:absolute;left:0;right:0;bottom:0;padding:1px 4px;font:9px/1.25 system-ui,sans-serif;font-style:normal;color:#fff;background:rgba(0,0,0,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}.v2p .v2pics img{display:block;height:68px;width:auto;min-width:68px;object-fit:cover}.v2p .v2pics small{flex:none;align-self:flex-end;font-size:11px;opacity:.6;white-space:nowrap;padding:0 4px}
 html.v2 .v2act button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 2px 7px;border:0;border-radius:12px;background:rgba(127,127,127,.12);color:var(--ink);font:600 12px Inter,system-ui,sans-serif;cursor:pointer;min-height:44px}
 html.v2 .v2act button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}

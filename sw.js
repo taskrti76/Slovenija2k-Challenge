@@ -1,7 +1,7 @@
 // Service worker: makes the site installable and usable without signal.
 // - app shell (page, data, icons, MapLibre) cached on install, refreshed in the background
 // - map tiles cached as you view them (LRU-trimmed); saved offline areas live in their own caches "dvat-reg-<id>" (extras.js)
-const VER = '66674b8c4c';
+const VER = 'b4216723bd';
 const SHELL = 'dvat-shell-' + VER, TILES = 'dvat-tiles', REGION = 'dvat-region';
 const SHELL_URLS = ['./', './index.html', './dvat-osm.json.gz', './manifest.webmanifest', './favicon.svg', './favicon.ico', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js', 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css',
@@ -16,8 +16,9 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   // a file the new version could not fetch while installing (weak signal: e.g. the 4-5 MB trails pack) is kept from the old copy,
   // so the app never ends up without trails, huts and routes
+  // (sw.js and old ?query page copies are not carried over)
   e.waitUntil((async () => { const ks = (await caches.keys()).filter(k => k.startsWith('dvat-shell-') && k !== SHELL), nc = await caches.open(SHELL);
-    for (const k of ks){ try{ const oc = await caches.open(k); for (const r of await oc.keys()) if (!(await nc.match(r))){ const h = await oc.match(r); if (h) await nc.put(r, h); } }catch(_){} }
+    for (const k of ks){ try{ const oc = await caches.open(k); for (const r of await oc.keys()) if (!/\/sw\.js(\?|$)|\/(index\.html)?\?/.test(r.url) && !(await nc.match(r))){ const h = await oc.match(r); if (h) await nc.put(r, h); } }catch(_){} }
     await Promise.all(ks.map(k => caches.delete(k))); await self.clients.claim(); })());
 });
 const isTile = u => /tiles\.mapterhorn\.com\/\d+\/|arcgisonline\.com\/.*\/tile\/|ibasemaps-api\.arcgis\.com\/.*\/tile\/|tile\.opentopomap\.org\/|tile\.waymarkedtrails\.org\/|\/dof050[\w-]*\/\d+\/\d+\/\d+\.webp|tiles\.openfreemap\.org\/(fonts|planet)\//.test(u);
@@ -36,6 +37,7 @@ self.addEventListener('fetch', e => {
   const r = e.request; if (r.method !== 'GET') return;
   const u = r.url;
   if (/api\.open-meteo\.com|overpass/.test(u)) return;                       // live data: network only
+  if (/\/sw\.js(\?|$)/.test(u)) return;                                     // the update check must read the real sw.js, never a saved copy
   if (isTile(u) && r.cache !== 'no-store'){                                  // tiles: cache first (viewed tiles, then downloaded area)
     e.respondWith((async () => {
       const k = keyOf(u), c = await tilesC();
@@ -50,9 +52,15 @@ self.addEventListener('fetch', e => {
       const c = await caches.open(SHELL), hit = await c.match(r, {ignoreSearch: /(snow|weather)\.json/.test(u) ? false : true});
       // page + data files: always ask GitHub whether they changed (cheap 304 if not) instead of trusting the browser's 10-min HTTP cache
       const fresh = /snow\.json|weather\.json|avalanche\.json|snowsat\.(json|png)|snowpack\.json|offtrail\.json|tiles\.json|\.html$|\/$|dvat-osm\.json\.gz/.test(u) || r.mode === 'navigate';
-      const net = (fresh ? fetch(r.url, {cache:'no-cache', credentials:'same-origin'}) : fetch(r)).then(res => { if (res.ok) c.put(r, res.clone()); return res; }).catch(() => null);
+      const net = (fresh ? fetch(r.url, {cache:'no-cache', credentials:'same-origin'}) : fetch(r)).then(res => { if (res.ok) c.put(r.mode === 'navigate' ? u.split(/[?#]/)[0] : r, res.clone()); return res; })   // one page copy, not one per ?query.catch(() => null);
       // website down (404 / 5xx) counts like no signal: the saved copy wins over an error page
-      if (r.mode === 'navigate' || /snow\.json|weather\.json|avalanche\.json|snowsat\.(json|png)|snowpack\.json|offtrail\.json|\.html$|\/$/.test(u)){ const res = await net; return res && res.ok ? res : hit || res || new Response('', {status:504}); }
+      if (r.mode === 'navigate' || /snow\.json|weather\.json|avalanche\.json|snowsat\.(json|png)|snowpack\.json|offtrail\.json|\.html$|\/$/.test(u)){
+        // weak signal (v1.07): with a saved copy, wait for the network at most 3.5 s (page) / 6 s (data) - then the saved copy now and
+        // the new one is still saved for next time (before: no limit, the app sat on a blank screen until the connection gave up)
+        if (hit){ const slow = await Promise.race([net, new Promise(ok => setTimeout(() => ok('slow'), r.mode === 'navigate' ? 3500 : 6000))]);
+          if (slow === 'slow'){ e.waitUntil(net); return hit; }
+          return slow && slow.ok ? slow : hit; }
+        const res = await net; return res || new Response('', {status:504}); }
       return hit || (await net) || new Response('', {status:504});
     })());
   }

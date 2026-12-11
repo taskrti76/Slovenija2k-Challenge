@@ -464,6 +464,7 @@ setTimeout(window.bootOut,12000);</script>
   <div class="sl3" id="snowlegnote"></div></div></div>
 <script>
 const $id=id=>document.getElementById(id);
+const hx=x=>String(x??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));   // escape names before innerHTML
 // visible error reporting (helps debugging on devices without dev tools)
 window.toastOk=msg=>{ const t=document.getElementById('toast'); if(!t) return; t.textContent='✓ '+msg; t.classList.add('on','ok'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on','ok'),4000); };
 window.toastErr=msg=>{ const t=document.getElementById('toast'); if(!t) return; t.classList.remove('ok'); t.textContent='⚠ '+msg; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),9000); };
@@ -948,11 +949,21 @@ map.on('click',e=>{
   // depths are interpolated - no hard edges.
   function satMix(dd,dl,f,k,deg){ if(!k) return dd; f/=255; k/=255; const nw=Math.max(0,dd-dl-1); let d2=f*dd+(1-f)*Math.min(dd,nw);
     if(f>0.5&&deg<60) d2=Math.max(d2,16*(f-0.5)); return dd+(d2-dd)*k; }
+  // satellite raster at a point (v1.07): bilinear between the 40 m pixels (was the nearest pixel -> visible squares when zoomed in), and
+  // its weight fades out over the last ~4 km inside the image's frame (was a straight line where the image ended: Medvode,
+  // Ravne – Slovenj Gradec). Returns [f, k, index of the nearest pixel] or null outside the frame.
+  function satSample(F,K,W,H,bb,la,lo){ const fx=(lo-bb[0])/(bb[2]-bb[0])*W-.5, fy=(bb[3]-la)/(bb[3]-bb[1])*H-.5;
+    if(fx<-.5||fy<-.5||fx>W-.5||fy>H-.5) return null;
+    const x0=Math.max(0,Math.min(W-2,Math.floor(fx))), y0=Math.max(0,Math.min(H-2,Math.floor(fy))), tx=Math.max(0,Math.min(1,fx-x0)), ty=Math.max(0,Math.min(1,fy-y0)), i=y0*W+x0;
+    const bl=A=>(A[i]*(1-tx)+A[i+1]*tx)*(1-ty)+(A[i+W]*(1-tx)+A[i+W+1]*tx)*ty;
+    const mpp=(bb[2]-bb[0])*111320*Math.cos(la*Math.PI/180)/W, e0=Math.min(1,Math.max(0,Math.min(fx+.5,fy+.5,W-.5-fx,H-.5-fy)*mpp/4000)), e=e0*e0*(3-2*e0);
+    return [bl(F), bl(K)*e, Math.min(H-1,Math.max(0,Math.round(fy)))*W+Math.min(W-1,Math.max(0,Math.round(fx)))]; }
   const KERNEL=`
   const K={sat:null}, NH0=${NH};
   ${snowTerr}
   ${satAdj}
   ${satMix}
+  ${satSample}
   let SNP={sa:45,sb:70,k:1,dh:0,asp:1,sat:1,min:1};
   const slopeFac=deg=>{ const a=SNP.sa, b=Math.max(a+1,SNP.sb); return deg<a?1:deg<b?1-0.65*(deg-a)/(b-a):Math.max(0.1,0.35-0.25*(deg-b)/15); };
   self.onmessage=async e=>{ const m=e.data; if(m.type==='sat'){ K.sat=m.sat; return; }
@@ -978,13 +989,14 @@ map.on('click',e=>{
           snowTerr(H,S,X,Y,mpp,T); const deg=T[0], g=Math.hypot(T[1],T[2]), so=!g||T[4]<3?0:Math.max(-1,Math.min(1,(-T[2]/g)*Math.min(1,T[4]/slopeRef)*SNP.asp));
           const sk=slopeFac(deg)*T[3]*SNP.k, mixS=w=>(so>0?w[0]+so*(w[2]-w[0]):w[0]-so*(w[1]-w[0]))*sk;
           let dd=mixS(v); if(dd<0) dd=0;
-          if(sat){ const lo=(x+(X+.5)/S)/n*360-180, sx=Math.floor((lo-sb[0])/(sb[2]-sb[0])*sat.W), sy=Math.floor((sb[3]-la)/(sb[3]-sb[1])*sat.H);
-            if(sx>=0&&sy>=0&&sx<sat.W&&sy<sat.H){ const si=sy*sat.W+sx;
-              if(!AI) dd=satAdj(dd,sat.F[si],sat.K[si],deg);                       // old height fit: no history -> plain override
-              else { const g=sat.G[si]; if(g<255){ const t=g/10, n0=Math.floor(t), fr=t-n0, i0=AI[n0], i1=AI[Math.min(25,n0+1)];
-                if(i0>=0){ const w=[0,0,0]; prv((i0+1)*N1,w); let dl=mixS(w); if(fr>0&&i1>=0&&i1!==i0){ prv((i1+1)*N1,w); dl+=fr*(mixS(w)-dl); }
-                  let kk=Math.min(255,sat.K[si]*SNP.sat); if(SW){ let sw=0; for(let q=0;q<4;q++){ const ii=i0+(q&1), jj=j0+(q>>1), w=((q&1)?fx:1-fx)*((q>>1)?fy:1-fy); if(!w) continue; const b=(jj*NG+ii)*NH+k; sw+=w*(SW[b]*(1-th)+SW[b+1]*th); } kk*=1-Math.min(1,sw); }
-                  dd=satMix(dd,Math.max(0,dl),sat.F[si],kk,deg); } } } } }
+          if(sat){ const lo=(x+(X+.5)/S)/n*360-180, q3=satSample(sat.F,sat.K,sat.W,sat.H,sb,la,lo);
+            if(q3){ const [fF,fK,si]=q3;
+              if(!AI) dd=satAdj(dd,fF,fK,deg);                       // old height fit: no history -> plain override
+              else { const g=sat.G[si]; if(g<255){ const t=g/10, n0=Math.floor(t), fr=t-n0, ia0=AI[n0], ia1=AI[Math.min(25,n0+1)];
+                if(ia0>=0){ const w=[0,0,0]; prv((ia0+1)*N1,w); let dl=mixS(w); if(fr>0&&ia1>=0&&ia1!==ia0){ prv((ia1+1)*N1,w); dl+=fr*(mixS(w)-dl); }
+                  // (v1.07: the grid column is i0 - the look's profile set used to shadow it, so the station weight came from a wrong column)
+                  let kk=Math.min(255,fK*SNP.sat); if(SW){ let sw=0; for(let q=0;q<4;q++){ const ii=i0+(q&1), jj=j0+(q>>1), w=((q&1)?fx:1-fx)*((q>>1)?fy:1-fy); if(!w) continue; const b=(jj*NG+ii)*NH+k; sw+=w*(SW[b]*(1-th)+SW[b+1]*th); } kk*=1-Math.min(1,sw); }
+                  dd=satMix(dd,Math.max(0,dl),fF,kk,deg); } } } } }
           if(dd<SNP.min) continue; let s2=RGB.length-1; for(let q=1;q<RGB.length;q++) if(dd<RGB[q][0]){ s2=q; break; }
           const c0=RGB[Math.max(0,s2-1)], c1=RGB[s2], t=s2===0||dd>=c1[0]?1:(dd-c0[0])/(c1[0]-c0[0]), p4=o*4;
           px[p4]=c0[1]+(c1[1]-c0[1])*t; px[p4+1]=c0[2]+(c1[2]-c0[2])*t; px[p4+2]=c0[3]+(c1[3]-c0[3])*t; px[p4+3]=Math.min(255,60+dd*25); } }
@@ -1022,19 +1034,25 @@ map.on('click',e=>{
     if(hi<0) return {AI,days};
     for(let a=Math.floor(lo/10);a<=Math.min(25,Math.ceil(hi/10));a++){ const d=lookDay(a); if(!d) continue; let k=days.indexOf(d); if(k<0){ days.push(d); k=days.length-1; } AI[a]=k; }
     return {AI,days}; }
-  function tileProfiles(z,x,y,day,useSP,useSat){ const NG=z<=8?33:z<=10?17:9, n=2**z, N1=NG*NG*3*NH, R=SP&&SP.ver>=2?15:30;
+  // model cells blend continuously (v1.07): every cell within spRX km counts, with a weight that falls smoothly to 0 there, and
+  // the snow fades out over the outer km of the covered area. Before: the 3 nearest cells within 15 km and a hard cut at 15 km -
+  // circles around the cells and straight seams wherever the set of the 3 nearest changed.
+  const spRX=()=>SP&&SP.ver>=2?20:34, spRin=()=>SP&&SP.ver>=2?12:24;
+  const spW=(dk,RX)=>{ const t=dk/RX; return t>=1?0:(1-t*t)*(1-t*t)/Math.max(1,dk)**2; };
+  const spCov=dmin=>{ const a=spRin(), b=spRX(); if(dmin<=a) return 1; if(dmin>=b) return 0; const t=(dmin-a)/(b-a); return 1-t*t*(3-2*t); };
+  function tileProfiles(z,x,y,day,useSP,useSat){ const NG=z<=8?33:z<=10?17:9, n=2**z, N1=NG*NG*3*NH, R=spRX();
     const L=useSP&&useSat?tileLooks(z,x,y):null, days=[day].concat(L?L.days:[]), prof=new Float32Array(N1*days.length);
     const GPs=useSP?days.map(groupProfiles):null, SC=useSP?days.map(d=>stCorr(d)):null, swf=L?stSatW(day):null, SW=swf?new Float32Array(NG*NG*NH):null;
     for(let j=0;j<NG;j++){ const tY=Math.PI*(1-2*(y+j/(NG-1))/n), la=Math.atan(Math.sinh(tY))*180/Math.PI;
       for(let i=0;i<NG;i++){ const lo=(x+i/(NG-1))/n*360-180, base=(j*NG+i)*3*NH;
         if(useSP){ // inverse-distance blend of the 3 nearest cells (same as snowpackAt) + the ARSO stations' correction nearby
-          const best=[]; for(const g of SPG){ const dk=Math.hypot((g.la-la)*111.3,(g.lo-lo)*77); if(dk<=R) best.push([dk,g]); }
+          const best=[]; let dmin=1e9; for(const g of SPG){ const dk=Math.hypot((g.la-la)*111.3,(g.lo-lo)*77); if(dk<R){ best.push([dk,g]); if(dk<dmin) dmin=dk; } }
           if(SW){ const sf=swf.at(la,lo); for(let k=0;k<NH;k++) SW[(j*NG+i)*NH+k]=sf(HZ0+k*HZS); }
-          if(!best.length) continue; best.sort((a,b)=>a[0]-b[0]); const B3=best.slice(0,3);
+          if(!best.length) continue; const cov=spCov(dmin);
           for(let d=0;d<days.length;d++){ let sw=0; const acc=new Float32Array(3*NH), o=d*N1+base;
-            for(const [dk,g] of B3){ const w=1/Math.max(1,dk)**2, a=GPs[d].get(g); if(!a) continue; sw+=w; for(let q=0;q<3*NH;q++) acc[q]+=w*a[q]; }
+            for(const [dk,g] of best){ const w=spW(dk,R), a=GPs[d].get(g); if(!a||!w) continue; sw+=w; for(let q=0;q<3*NH;q++) acc[q]+=w*a[q]; }
             if(!sw) continue; const sc=SC[d]?SC[d].at(la,lo):null;
-            for(let k=0;k<NH;k++){ const c=sc?sc(HZ0+k*HZS):0; for(let s3=0;s3<3;s3++){ const q=s3*NH+k; prof[o+q]=Math.max(0,acc[q]/sw+c); } } }
+            for(let k=0;k<NH;k++){ const c=sc?sc(HZ0+k*HZS):0; for(let s3=0;s3<3;s3++){ const q=s3*NH+k; prof[o+q]=Math.max(0,(acc[q]/sw+c)*cov); } } }
         } else { const f=fitAt(la,lo); if(!f) continue; for(let k=0;k<NH;k++){ const v=depthPx(f,HZ0+k*HZS,1); prof[base+k]=v; prof[base+NH+k]=v; prof[base+2*NH+k]=v; } } } }
     return {prof,NG,AI:L?L.AI:null,SW}; }
 
@@ -1117,8 +1135,7 @@ map.on('click',e=>{
           if(y>=0) AG[y*W+x]=sc?Math.min(254,Math.round(10*sa/sc)):255; } }
       SAT={m,C,A,AN,AG,F,K,W,H}; return SAT; }).catch(e=>{ console.warn('snowsat',e); return null; });
     return SATP; };
-  const satFK=(la,lo)=>{ if(!SAT) return null; const b=SAT.m.bbox, X=Math.floor((lo-b[0])/(b[2]-b[0])*SAT.W), Y=Math.floor((b[3]-la)/(b[3]-b[1])*SAT.H);
-    if(X<0||Y<0||X>=SAT.W||Y>=SAT.H) return null; const i=Y*SAT.W+X; return [SAT.F[i],SAT.K[i]]; };
+  const satFK=(la,lo)=>{ if(!SAT) return null; const q=satSample(SAT.F,SAT.K,SAT.W,SAT.H,SAT.m.bbox,la,lo); return q?[q[0],q[1]]:null; };
   const satAt=(la,lo)=>{ if(!SAT) return 0; const b=SAT.m.bbox, X=Math.floor((lo-b[0])/(b[2]-b[0])*SAT.W), Y=Math.floor((b[3]-la)/(b[3]-b[1])*SAT.H);
     return X<0||Y<0||X>=SAT.W||Y>=SAT.H?0:SAT.C[Y*SAT.W+X]; };
   // summit / spot verdict from the pixels around it (r = 1 -> 3×3 = 120 m, 2 -> 5×5 = 200 m)
@@ -1182,17 +1199,18 @@ map.on('click',e=>{
   function satOutdated(la,lo,h){ if(!SAT||!SP||!SP.ls) return false; const b=SAT.m.bbox, X=Math.floor((lo-b[0])/(b[2]-b[0])*SAT.W), Y=Math.floor((b[3]-la)/(b[3]-b[1])*SAT.H);
     if(X<0||Y<0||X>=SAT.W||Y>=SAT.H) return false; const a=SAT.AN[Y*SAT.W+X]; return a!==255&&dOrd(SAT.m.date)-a<=lastSnowOrd(la,lo,h); }
   // v2 (snowpack.py v2): every point has 3 surfaces - flat, 30° north-facing, 30° south-facing; `south` (-1 … 1) blends them
-  window.snowpackAt=(la,lo,h,day,south=0)=>{ const v=spRaw(la,lo,h,day,south); if(v==null) return null; const c=stCorr(day); return c?Math.max(0,v+c(la,lo,h)):v; };
+  window.snowpackAt=(la,lo,h,day,south=0)=>{ const v=spRaw(la,lo,h,day,south); if(v==null) return null; const c=stCorr(day); if(!c) return v;
+    let dmin=1e9; for(const g of SPG){ const dk=Math.hypot((g.la-la)*111.3,(g.lo-lo)*77); if(dk<dmin) dmin=dk; } return Math.max(0,v+c(la,lo,h)*spCov(dmin)); };
   const spRaw=(la,lo,h,day,south=0)=>{ if(!SP) return null; const di=SP.days.indexOf(day); if(di<0||h==null) return null; const C=SP.cm[di], v2=SP.ver>=2;
     const val=(i)=>{ const c=C[i]; if(!v2) return c; const f=c[0]; return south>0?f+south*(c[2]-f):f-south*(c[1]-f); };
-    const best=[]; for(const g of SPG){ const dk=Math.hypot((g.la-la)*111.3,(g.lo-lo)*77); if(dk>(v2?15:30)) continue; best.push([dk,g]); }
-    if(!best.length) return null; best.sort((a,b)=>a[0]-b[0]); let sw=0,sv=0;
-    for(const [dk,g] of best.slice(0,3)){ const E=g.e; let v;
+    const RX=spRX(), best=[]; let dmin=1e9; for(const g of SPG){ const dk=Math.hypot((g.la-la)*111.3,(g.lo-lo)*77); if(dk>=RX) continue; best.push([dk,g]); if(dk<dmin) dmin=dk; }
+    if(!best.length) return null; let sw=0,sv=0;
+    for(const [dk,g] of best){ const E=g.e; let v;
       if(h<=E[0]) v=val(g.i[0])*Math.max(0,Math.min(1,(h-E[0]+250)/250));
       else if(h>=E[E.length-1]){ const n=E.length-1, a=val(g.i[n]), b=n?val(g.i[n-1]):a; v=Math.max(a, a+(a-b)*Math.min(2,(h-E[n])/250)*0.5); }
       else { let k=0; while(E[k+1]<h) k++; const f=(h-E[k])/(E[k+1]-E[k]); v=val(g.i[k])*(1-f)+val(g.i[k+1])*f; }
-      const w=1/Math.max(1,dk)**2; sw+=w; sv+=w*v; }
-    return sv/sw; };
+      const w=spW(dk,RX); sw+=w; sv+=w*v; }
+    return sw>0?sv/sw*spCov(dmin):null; };
   // how much a slope faces south (+1) / north (-1), scaled by its steepness (full effect at the model's 30°)
   const southness=(hx,hy,deg)=>{ const g=Math.hypot(hx,hy); return !g||deg<3?0:(-hy/g)*Math.min(1,deg/((SP&&SP.slope)||30)); };
   const spDepth=(la,lo,h,day,T)=>{ h-=SNP.dh; if(SP&&SP.ver>=2) return Math.max(0,(window.snowpackAt(la,lo,h,day,Math.max(-1,Math.min(1,southness(T[1],T[2],T[4])*SNP.asp)))||0)*slopeFac(T[0])*T[3]*SNP.k);
@@ -1430,7 +1448,7 @@ function openPeak(id,fly){
   const p=byId[id]; if(!p||p.lat==null) return;
   if(window.routesPeak&&routesPeak()&&routesPeak()!==id) window.closeRoutes&&closeRoutes();   // another peak: its routes window goes away
   const box=document.createElement('div');
-  box.innerHTML=`<b>${p.name}</b> · ${p.elev.toFixed(p.elev%1?1:0)} m${p.rank?` · <span title="rang po prominenci">#${p.rank}</span>`:''}
+  box.innerHTML=`<b>${hx(p.name)}</b> · ${p.elev.toFixed(p.elev%1?1:0)} m${p.rank?` · <span title="rang po prominenci">#${p.rank}</span>`:''}
     <br><span style="color:#666">${p.range}${p.massif?' · '+p.massif:''}${p.is_sub==='yes'?' · podvrh':''}${p.tier==='1500'?' · 1500–2000 m':''}${p.prom!=null?` · prominenca ${Math.round(p.prom)} m`:''}</span>
     ${p.prom!=null?`<br>Prominenca: ${Math.round(p.prom)} m`:''}
     ${p.dem_h!=null?`<br><span style="color:#666">LiDAR: ${p.dem_h.toFixed(1)} m</span>`:''}
@@ -1453,7 +1471,8 @@ function openPeak(id,fly){
   if(window.gpsPeakBtn){ const gb=gpsPeakBtn(p); if(gb) box.append(gb); }   // app: confirm this summit with a fresh GPS fix
   if(window.adminPeakBox&&window.ADMIN) box.append(adminPeakBox(p));   // admin: correct position / height / name
   if(window.planAddPeak){ const pb=document.createElement('button'); pb.className='pplan'; pb.textContent='＋ V načrt ture'; pb.onclick=()=>window.planAddPeak(id); box.append(pb); }
-  if(window.V2&&window.v2PeakBox) v2PeakBox(box,p,{lab,row,rb,vb});   // new look (design.js): same parts, new order and header   // multi-day planner (trails.js) if(window.pubRoutesBox) box.append(pubRoutesBox(p)); if(window.circleBox) box.append(circleBox(p));   // routes other users shared publicly
+  if(window.pubRoutesBox) box.append(pubRoutesBox(p)); if(window.circleBox) box.append(circleBox(p));   // routes other users shared publicly; friends and groups
+  if(window.V2&&window.v2PeakBox) v2PeakBox(box,p,{lab,row,rb,vb});   // new look (design.js): same parts, new order and header
   window.__rtOpening=true; if(popup) popup.remove(); window.__rtOpening=false;
   if(window.prefetch360) window.prefetch360(p.id); // 360 is often next: start loading its coarse far ring quietly
   // focusAfterOpen off: the browser used to scroll the whole page (and the map inside it) to a popup still off-screen,
@@ -1528,8 +1547,8 @@ function renderList(){
     const closed=CLOSED.has(r)&&!q;
     h+=`<div class="rg${closed?' closed':''}" data-r="${r}" style="color:${c}"><span class="chev">▾</span>${r}<span class="cnt">${cntV(all)} / ${all.length}</span></div>`;
     if(closed) continue;
-    h+=L.map(p=>{const v=visited.has(p.id);return `<div class="it${isMain(p)?'':' sub'}${v?' done':''}"><input type="checkbox" data-id="${p.id}" ${v?'checked':''} aria-label="${p.name}">
-      <span class="nm${p.lat==null?' nc':''}" data-id="${p.id}" ${p.lat==null?'title="Lega še ni določena"':''}>${p.name}${v&&window.VINFO?VINFO.short(p.id):''}</span>
+    h+=L.map(p=>{const v=visited.has(p.id);return `<div class="it${isMain(p)?'':' sub'}${v?' done':''}"><input type="checkbox" data-id="${p.id}" ${v?'checked':''} aria-label="${hx(p.name)}">
+      <span class="nm${p.lat==null?' nc':''}" data-id="${p.id}" ${p.lat==null?'title="Lega še ni določena"':''}>${hx(p.name)}${v&&window.VINFO?VINFO.short(p.id):''}</span>
       ${p.rank?`<span class="rk">#${p.rank}</span>`:p.rank15?`<span class="rk" title="rang po prominenci med 1500–2000 m">#${p.rank15}</span>`:''}${TIER==='all'&&p.tier==='1500'?'<span class="t15">1500</span>':''}<span class="el">${Math.round(p.elev)} m</span></div>`;}).join('');
   }
   $('dlist').innerHTML=h||'<div class="empty">Ni zadetkov.</div>';

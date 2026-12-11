@@ -46,7 +46,8 @@ async function live(p){
     T:col('temperature_2m'), W, G, D:col('wind_direction_10m'), C:col('cloud_cover'), P:col('precipitation'), X:col('weather_code'),
     F:col('freezing_level_height'), K:col('cape'), CL:col('cloud_cover_low'), CM:col('cloud_cover_mid'),
     S:h.snow_depth ? sel.map(k => h.snow_depth[k] == null ? null : Math.round(h.snow_depth[k] * 100)) : null, lat:p.lat, lon:p.lon}; }
-async function seriesFor(p){ const extra = Promise.all([window.loadSat ? window.loadSat() : null, window.loadSnowpack ? window.loadSnowpack() : null]);
+async function seriesFor(p){ const snowOn = !!(document.getElementById('snow') || {}).checked;   // satellite mask (2-3 s decode on phones) only when the snow map is on
+  const extra = Promise.all([window.loadSat && snowOn ? window.loadSat() : null, window.loadSnowpack ? window.loadSnowpack() : null]);
   await Promise.all([loadWX(), Promise.race([extra, new Promise(r => setTimeout(r, 2500))])]);   // satellite / snowpack: wait at most 2.5 s
   const s = fromWX(p) || await live(p);
   // snow on the summit = the snow map's value at that exact point (same model, wind, slope and satellite) - one number everywhere
@@ -140,7 +141,7 @@ const r1 = x => x == null ? '–' : Math.round(x);
 
 const css = document.createElement('style'); css.textContent = `
 .wx{margin-top:8px;border-top:1px solid #e3e3e3;padding-top:6px;font-size:.92em}
-.wx .wxh{font-weight:700;font-size:.9em;color:#555;margin-bottom:4px}
+.wx .wxh{font-weight:700;font-size:.9em;color:#555;margin-bottom:4px;display:flow-root}
 .wx .wxd{display:flex;gap:4px}.wx .wxd button{flex:1;min-width:0;border:2px solid #ccc;border-radius:8px;background:#fff;padding:3px 0;font:inherit;font-size:.82em;line-height:1.25;cursor:pointer;color:#222}
 .wx .wxd button.on{background:#f3f6f8;box-shadow:inset 0 0 0 1px currentColor}.wx .wxd b{display:block;font-size:1.25em}
 .wx .wxs{margin-top:5px;line-height:1.45}.wx .wxr{display:inline-block;padding:0 6px;border-radius:9px;color:#fff;font-weight:700;font-size:.85em}
@@ -163,7 +164,7 @@ const SACT_ = ['', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'UIAA II+'];
 function clsLine(p, o){ const sel = window.selRouteClass && window.selRouteClass(p.id), tc = p.tech, pr = window.PROFILE || {};
   const src = sel ? L('izbrana pot', 'selected route') : tc ? (tc.s ? SACT_[tc.s] + ', ' : '') + (tc.x ? (tc.ot ? L('brezpotje, ocena iz reliefa', 'pathless, estimate from terrain') : L('brezpotje, groba ocena', 'pathless, rough estimate')) : tc.ot ? L('najlažja pot + brezpotje do vrha', 'easiest route + pathless top') : L('najlažja pot', 'easiest route')) : L('ocena', 'estimate');
   const over = tc && ((tc.s && pr.maxT && tc.s > pr.maxT) || (tc.f && pr.ferrata === false));
-  return `<div style="font-size:.88em;color:#555;margin-bottom:3px">${L('Zahtevnost','Difficulty')}: <b>${CLS_N()[o.cls - 1]}</b> (${src})${o.cls === 4 ? ` · <span style="color:#c62f28;font-weight:700">⚠ ${L('alpinistični vzpon — pogoji ocenjeni strožje','alpinistic climb — conditions judged stricter')}</span>` : over ? ` · <span style="color:#c62f28;font-weight:700">⚠ ${L('nad tvojo mejo','above your limit')}</span>` : ''}</div>`; }
+  return `<div style="font-size:.88em;opacity:.75;margin-bottom:3px">${L('Zahtevnost','Difficulty')}: <b>${CLS_N()[o.cls - 1]}</b> (${src})${o.cls === 4 ? ` · <span style="color:#c62f28;font-weight:700">⚠ ${L('alpinistični vzpon — pogoji ocenjeni strožje','alpinistic climb — conditions judged stricter')}</span>` : over ? ` · <span style="color:#c62f28;font-weight:700">⚠ ${L('nad tvojo mejo','above your limit')}</span>` : ''}</div>`; }
 // --- big window: all days, the score with every deduction, hourly table 06–21 h
 function big(p, s, D, DD, sel){
   let el = $w('wxBig'); if (el) el.remove();
@@ -239,8 +240,14 @@ window.wxBox = p => {
     let dx = r.left < L0 ? r.left - L0 : r.right > R0 ? r.right - R0 : 0;
     if (top < 0 || dx) map.panBy([dx, Math.min(0, top)], {duration:300}); });
   box.innerHTML = `<div class="wxh">${L('Vreme na vrhu','Summit weather')} · ${Math.round(topH(p))} m</div><div class="wxs" style="color:#888">${L('Nalagam napoved …','Loading forecast …')}</div>`;
+  // no forecast: say why (no signal / the saved one is too old) and fill in by itself once the signal is back (v1.07)
+  const noFc = () => { const off = navigator.onLine === false || (WX == null && !LIVE[p.id]);
+    box.querySelector('.wxs').textContent = navigator.onLine === false ? L('Brez povezave – napoved se prikaže sama, ko bo signal.', 'Offline – the forecast appears by itself once there is a signal.')
+      : L('Napoved trenutno ni dosegljiva (šibek signal?) – poskusim znova čez minuto.', 'Forecast not available right now (weak signal?) – trying again in a minute.');
+    const again = () => { if (!box.isConnected) return; wxP = null; box.replaceWith(window.wxBox(p)); };
+    if (off) addEventListener('online', again, {once: true}); setTimeout(again, 60000); };
   seriesFor(p).then(s => {
-    if (!s){ box.querySelector('.wxs').textContent = L('Napoved trenutno ni dosegljiva.','Forecast not available right now.'); return; }
+    if (!s){ noFc(); return; }
     const d0 = Math.max(0, s.days.indexOf(today()));
     let D = [], DD = []; const mk = () => { D = []; DD = []; s.days.forEach((d, i) => { if (i < d0) return; const o = day(s, i, topH(p), window.peakClass(p) || 2, window.peakTG(p)); if (o){ D.push(o); DD.push(i); } }); }; mk(); let sel = 0;
     const draw = () => {
@@ -258,7 +265,7 @@ window.wxBox = p => {
       const dt = box.querySelector('.wxdt'); dt.ontoggle = () => { OPENH = dt.open; fit(); };
       fit();
     };
-    if (!D.length){ box.querySelector('.wxs').textContent = L('Napoved trenutno ni dosegljiva.','Forecast not available right now.'); return; }
+    if (!D.length){ noFc(); return; }
     draw();
     // snow for the rating = the most snow anywhere along the routes to this peak (snow map values); summit only when no route
     routeSnow(p, s.days.slice(d0)).then(R => { if (!R || !box.isConnected) return; s.snowPt = Object.assign({}, s.snowPt, R); s.snowRoute = true; mk(); if (D.length) draw(); });

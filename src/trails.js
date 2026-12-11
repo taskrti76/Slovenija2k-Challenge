@@ -764,10 +764,11 @@ function addLayers(){
     map.on('mouseleave',id,()=>map.getCanvas().style.cursor=window.DRAW_ON?'crosshair':'');
   }
 }
+const safeUrl=u=>{ u=String(u||'').trim(); if(/^www\./i.test(u)) u='https://'+u; return /^https?:\/\//i.test(u)?u:''; };
 const TNAME={hut:'Planinska koča',biv:'Bivak / zavetišče',park:'Parkirišče',th:'Izhodišče',spring:'Izvir'};
 function poiPopup(f){ const p=f.properties, c=f.geometry.coordinates;
   const pp=new maplibregl.Popup({offset:12,maxWidth:'260px'}).setLngLat(c).setHTML(
-    `<b>${esc(p.name||TNAME[p.t])}</b><br><span style="color:#666">${TNAME[p.t]}${p.ele?' · '+p.ele+' m':''}</span>${p.web?`<br><a href="${p.web}" target="_blank" rel="noopener">spletna stran</a>`:''}${p.hid?'<br><i>(skrita — admin)</i>':''}`+
+    `<b>${esc(p.name||TNAME[p.t])}</b><br><span style="color:#666">${TNAME[p.t]}${p.ele?' · '+esc(p.ele)+' m':''}</span>${safeUrl(p.web)?`<br><a href="${esc(safeUrl(p.web))}" target="_blank" rel="noopener">spletna stran</a>`:''}${p.hid?'<br><i>(skrita — admin)</i>':''}`+
     (window.ADMIN&&p.key?'<div style="margin-top:6px"><button class="admpoi">🛠 Uredi točko</button></div>':'')).addTo(map);
   const b=pp.getElement().querySelector('.admpoi'); if(b) b.onclick=()=>{ pp.remove(); const h=HUTS.find(x=>x.id===p.key);
     window.adminPoiEdit&&adminPoiEdit({key:p.key,t:h?h.k:p.t,name:p.name,lat:c[1],lon:c[0]}); }; }
@@ -1064,10 +1065,10 @@ window.sideView=()=>{ if(!RT) return; const r=RT.routes[RT.sel], C=r.coords; if(
     duration:window.LITE_ON?1000:2000, easing:x=>x<.5?2*x*x:1-Math.pow(-2*x+2,2)/2, essential:true}); };
 window.routesMin=()=>{ if(!RT) return; RT.min=!RT.min; renderRoutes(); fitRoutes(); };
 function renderRoutes(){
-  const c=rcard(), p=RT.peak, hd=`<div class="rh"><b>${p.name}</b> · ${Math.round(p.elev)} m · ${RT.routes.length} ${RT.routes.length===1?'pot':'poti'}<button class="x mn" onclick="routesMin()" title="${RT.min?'Pokaži poti':'Skrij seznam poti'}">${RT.min?'▴':'▾'}</button><button class="x" onclick="closeRoutes()">×</button></div>`+(!RT.min&&p.tech&&p.tech.ov&&p.tech.c?`<div class="ovn">ⓘ ${LP('Normalna smer po hribi.net','Normal route per hribi.net')}: <b>${[,LP('lahka','easy'),LP('zahtevna','difficult'),LP('zelo zahtevna','very difficult')][p.tech.c]}</b>. ${LP('Ocene posameznih poti spodaj so iz OSM in so lahko strožje.','The grades of the routes below come from OSM and can be stricter.')}</div>`:'')+(!RT.min&&RT.routes.some(r=>r.otn)?`<div class="otw">⚠ ${LP('Pikčasti vijolični del do vrha ni pot: je najlažja smer, ocenjena iz reliefa in pokrovnosti tal. Ni markirana ne preverjena — smer in težavnost preveri sam.','The dotted purple part to the top is not a path: it is the easiest line estimated from the terrain and land cover. Not marked or checked — check the line and the difficulty yourself.')}</div>`:'');
+  const c=rcard(), p=RT.peak, hd=`<div class="rh"><b>${esc(p.name)}</b> · ${Math.round(p.elev)} m · ${RT.routes.length} ${RT.routes.length===1?'pot':'poti'}<button class="x mn" onclick="routesMin()" title="${RT.min?'Pokaži poti':'Skrij seznam poti'}">${RT.min?'▴':'▾'}</button><button class="x" onclick="closeRoutes()">×</button></div>`+(!RT.min&&p.tech&&p.tech.ov&&p.tech.c?`<div class="ovn">ⓘ ${LP('Normalna smer po hribi.net','Normal route per hribi.net')}: <b>${[,LP('lahka','easy'),LP('zahtevna','difficult'),LP('zelo zahtevna','very difficult')][p.tech.c]}</b>. ${LP('Ocene posameznih poti spodaj so iz OSM in so lahko strožje.','The grades of the routes below come from OSM and can be stricter.')}</div>`:'')+(!RT.min&&RT.routes.some(r=>r.otn)?`<div class="otw">⚠ ${LP('Pikčasti vijolični del do vrha ni pot: je najlažja smer, ocenjena iz reliefa in pokrovnosti tal. Ni markirana ne preverjena — smer in težavnost preveri sam.','The dotted purple part to the top is not a path: it is the easiest line estimated from the terrain and land cover. Not marked or checked — check the line and the difficulty yourself.')}</div>`:'');
   c.classList.toggle('rmin',!!RT.min);
   if(RT.min){ const r=RT.routes[RT.sel], s=r.stats, P=r.P;
-    c.innerHTML=hd+`<div class="rs" onclick="routesMin()" style="cursor:pointer">iz ${r.start.name.replace(/^pri /,'')} · ${(s.len/1000).toFixed(1)} km${P?` · ↑${Math.round(P.up)} m · ${fmtT(profT(P)*((window.PROFILE&&window.PROFILE.fitK)||1))}`:''} · ${sacTxt(s)}</div>`; return; }
+    c.innerHTML=hd+`<div class="rs" onclick="routesMin()" style="cursor:pointer">iz ${esc(r.start.name.replace(/^pri /,''))} · ${(s.len/1000).toFixed(1)} km${P?` · ↑${Math.round(P.up)} m · ${fmtT(profT(P)*((window.PROFILE&&window.PROFILE.fitK)||1))}`:''} · ${sacTxt(s)}</div>`; return; }
   if(window.V2) return renderRoutesV2(c,hd);
   c.innerHTML=hd+
     RT.routes.map((r,i)=>{ const s=r.stats, P=r.P;

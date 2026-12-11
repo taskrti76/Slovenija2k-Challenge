@@ -516,7 +516,7 @@ addEventListener('online', () => { netUI(); net.textContent = LL('✓ Spet povez
   setTimeout(() => document.body.classList.remove('offline', 'netback'), 3500); });
 netUI();
 const netCss = document.createElement('style'); netCss.textContent = `#netPill{display:none;position:fixed;z-index:27;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#37474f;color:#fff;border-radius:999px;padding:6px 13px;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-body.offline #netPill{display:block}body.netback #netPill{background:#2e7d32}body.offline.gpson #gpsPill{top:calc(46px + env(safe-area-inset-top))}`;
+html.v2 #netPill{top:calc(68px + env(safe-area-inset-top))}body.offline #netPill{display:block}body.netback #netPill{background:#2e7d32}body.offline.gpson #gpsPill{top:calc(46px + env(safe-area-inset-top))}`;
 document.head.append(netCss);
 // fresh list (sizes, storage) every time the settings window opens
 addEventListener('load', () => { const w = document.getElementById('setWin'); if (w) new MutationObserver(() => { if (w.classList.contains('on')) offRender(); }).observe(w, {attributes: true, attributeFilter: ['class']}); });

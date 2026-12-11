@@ -2,6 +2,24 @@
 
 Tags: `web-vX.Y` = GitHub Pages site. Future app builds get `app-vX.Y` (see docs/PLATFORMS.md).
 
+## web-v1.07 — 2026-12-10
+- Snow map: no more straight edges where the satellite picture ends (north of Medvode, Ravne–Slovenj Gradec) - it fades out over
+  4 km; satellite shares are sampled smoothly (no ~280 m squares); model cells blend continuously (no circles / straight lines from
+  the 15 km cut-off and "3 nearest cells"); fixed a worker bug that read the station weight from the wrong column (tile seams, blocks).
+- Snow model (tools/snowpack.py): a thin flat-ground pack no longer multiplies north/south slopes by a big ratio (475 cm at 750 m).
+  Already inflated slope values melt out over the next runs.
+- App offline (**needs the new APK, built automatically from app/**): the error page now runs on the site's own address, so after one
+  online start the app opens offline from the saved copy instead of "Prvi zagon potrebuje internet"; splash hides right away.
+- Weak signal: the page waits at most 3.5 s (data 6 s) for the network when a saved copy exists, then uses the copy.
+- Peak window: "Napoved trenutno ni dosegljiva" now says why (offline / weak signal) and retries by itself; "Kamere" with a count
+  bubble (no longer cut off on narrow phones); "Prijatelji in skupine" and "Poti uporabnikov" are back (were switched off by a stray
+  comment); the satellite mask is loaded only with the snow map on (was a 2-3 s freeze on the first peak window).
+- Phone sheets: the step-aside code stores its state again (it rewrote the sheet styles every 300 ms and kept keyboard-mode styles
+  after the keyboard closed).
+- Security: OSM / admin text (hut height and website, route start, peak names, 360 labels) is escaped; only http(s) links.
+- Service worker: sw.js is never cached (the update check read an old version); one saved page copy instead of one per ?query.
+- Offline pill sits under the Markacija search bar; weather day header contains its chips; "Zahtevnost" readable in dark theme.
+
 ## web-v1.06 — 2026-11-29
 - Computer (Markacija): the left column no longer flashes when the peak list / map panel opens or switches - only the highlight
   changes; the blaze logo and the count are drawn with the column (they dropped out for a moment).

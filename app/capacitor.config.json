@@ -5,7 +5,8 @@
   "server": {
     "url": "https://taskrti76.github.io/Slovenija2k-Challenge/",
     "androidScheme": "https",
-    "errorPath": "offline.html"
+    "errorPath": "offline.html",
+    "hostname": "taskrti76.github.io"
   },
   "android": {
     "useLegacyBridge": true,

@@ -5,7 +5,8 @@
 <p style="opacity:.6;font-size:.9em;max-width:300px;margin:8px auto">The first start needs internet; the app opens by itself as soon as there is a connection.</p>
 <div style="width:120px;height:4px;margin:18px auto 0;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden"><div id="b" style="width:40%;height:100%;background:#fff;border-radius:2px"></div></div></div>
 <script>
-// Shown when the site could not be loaded (no signal). This page lives on the site's own address (taskrti76.github.io), so it can
+// Shown when the site could not be loaded (no signal). This page lives on the site's own address (taskrti76.github.io: capacitor.config.json
+// server.hostname - without it Capacitor served it as https://localhost/offline.html, which cannot see the site's saved copy), so it can
 // read the copy the app saved last time (page, MapLibre, data, map tiles, downloaded areas) and start the app from it.
 // Nothing saved yet (a brand-new install without signal): the copy of the site built into the app (tools/app_bundle.py:
 // the page with peaks, trails pack and MapLibre in one file, gzipped below). Only without that the "needs internet" message shows.
@@ -40,7 +41,7 @@ async function start(html, saved){
     'if(!window.caches)throw e;return caches.match(K(u),{ignoreVary:true,ignoreSearch:same}).then(function(h){if(h)return h;throw e;});});};window.DVAT_OFFLINE_START=' + (saved ? 1 : 2) + ';})();<\/script>';
   html = html.replace(/<head[^>]*>/i, function(m){ return m + pre; });
   timers.forEach(clearInterval);
-  history.replaceState(null, '', SITE);   // the page sees its usual address (same site, so this is allowed)
+  try{ history.replaceState(null, '', SITE); }catch(e){}   // the page sees its usual address (same site since app v1.07: server.hostname)
   document.open(); document.write(html); document.close();
   return true; }
 addEventListener('DOMContentLoaded', function(){   // (the built-in copy sits below this script)
