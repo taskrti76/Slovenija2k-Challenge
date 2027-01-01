@@ -1,1 +1,1 @@
-{"date":"2026-12-31","from":"2026-12-21","bbox":[13.35,46.15,15.02,46.62],"w":3206,"h":1308,"res_m":40,"snow_pct":7.4,"clear_pct":43.2,"source":"Copernicus Sentinel-2 L2A + CLMS GFSC (Sentinel-1/2, 60 m) (CDSE)","gfsc":"2026-12-30","gfsc_filled_pct":0.5}
+{"date":"2027-01-01","from":"2026-12-22","bbox":[13.35,46.15,15.02,46.62],"w":3206,"h":1308,"res_m":40,"snow_pct":14.9,"clear_pct":52.0,"source":"Copernicus Sentinel-2 L2A + CLMS GFSC (Sentinel-1/2, 60 m) (CDSE)","gfsc":"2026-12-31","gfsc_filled_pct":0.3}
